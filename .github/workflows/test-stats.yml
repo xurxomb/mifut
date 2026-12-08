@@ -12,6 +12,6 @@ jobs:
       - run: node scripts/build-data.mjs
         env:
           PAGES_URL: https://xurxomb.github.io/mifut
-      - run: node -e "const d=require('./data/matches.json');console.log(JSON.stringify(d.stats,null,1).slice(0,6000))"
+      - run: node -e "const d=require('./data/matches.json');const ids=new Set();for(const c of Object.values(d.stats))for(const k of c.cats)for(const r of k.rows)if(r.t)ids.add(r.t);console.log('STATSJSON '+JSON.stringify({stats:d.stats,teams:Object.fromEntries([...ids].map(i=>[i,d.teams[i]]))}))"
       - uses: actions/upload-artifact@v4
         with: { name: data, path: data/matches.json }
