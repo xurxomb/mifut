@@ -592,10 +592,16 @@
     const rec = P.recs()[m.id];
     if (rec) {
       box.innerHTML = `<p class="plex-tx">Comprobando la grabación…</p>`;
-      const ok = await P.exists(rec.key).catch(() => null);
+      const st = await P.status(rec.key).catch(() => null);
       if (sheetId !== m.id) return;
-      if (ok === false) { P.saveRec(m.id, null); return plexRender(m, 'La grabación ya no existe en Plex.'); }
-      box.innerHTML = `<div class="plex-ok"><b>● Grabación programada</b><span>Canal ${rec.ch} · ${esc(rec.title)}</span><small>${hm(rec.begins)}–${hm(rec.ends)} + márgenes${rec.extra ? ` (${rec.extra} min al final por posible prórroga)` : ''}</small></div>${plexBtn('cancel', 'Cancelar grabación', 'ghost')}`;
+      if (st && (st.state === 'gone' || st.state === 'none')) { P.saveRec(m.id, null); return plexRender(m, 'La grabación ya no existe en Plex.'); }
+      if (st && st.state === 'error') {
+        const con = st.conflicts?.length ? ` con «${esc(st.conflicts[0])}»` : '';
+        box.innerHTML = `<div class="plex-ok plex-bad"><b>⚠ No se grabará</b><span>Coincide a la misma hora${con}. Solo hay 1 sintonizador: cancela una de las dos.</span><small>Canal ${rec.ch} · ${hm(rec.begins)}–${hm(rec.ends)}</small></div>${plexBtn('cancel', 'Cancelar esta grabación', 'ghost')}`;
+        return;
+      }
+      const live = st?.state === 'inprogress';
+      box.innerHTML = `<div class="plex-ok"><b>● ${live ? 'Grabando ahora' : 'Grabación programada'}</b><span>Canal ${rec.ch} · ${esc(rec.title)}</span><small>${hm(rec.begins)}–${hm(rec.ends)} + márgenes${rec.extra ? ` (${rec.extra} min al final por posible prórroga)` : ''}</small></div>${plexBtn('cancel', 'Cancelar grabación', 'ghost')}`;
       return;
     }
     box.innerHTML = `${msg ? `<p class="plex-tx">${esc(msg)}</p>` : ''}${plexBtn('find', 'Grabar en Plex')}<button class="plex-link" data-plex="logout">Desconectar Plex</button>`;

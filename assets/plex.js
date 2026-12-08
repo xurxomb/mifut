@@ -150,10 +150,20 @@
   async function exists(key) {
     try { await api('/media/subscriptions/' + key); return true; } catch (e) { if (e.status === 404) return false; throw e; }
   }
+  // estado de la grabación: 'scheduled' / 'inprogress' / 'error' (+ con qué choca)
+  async function status(key) {
+    try {
+      const r = await api('/media/subscriptions/' + key + '?includeGrabs=1');
+      const g = r.MediaContainer?.MediaSubscription?.[0]?.MediaGrabOperation?.[0];
+      if (!g) return { state: 'none' };
+      const other = (g.Conflicts?.MediaGrabOperation || g.Conflicts || []).map?.((c) => c.Metadata?.grandparentTitle || c.Metadata?.title).filter(Boolean) || [];
+      return { state: g.status, error: g.error || '', conflicts: other };
+    } catch (e) { if (e.status === 404) return { state: 'gone' }; throw e; }
+  }
 
   // grabaciones hechas desde MiFU: { idPartido: {key, ch, ...} }
   const recs = () => get('recs') || {};
   const saveRec = (id, v) => { const r = recs(); if (v) r[id] = v; else delete r[id]; set('recs', r); };
 
-  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, recs, saveRec };
+  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, recs, saveRec };
 })();

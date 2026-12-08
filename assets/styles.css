@@ -888,3 +888,5 @@ html.theme-fade *, html.theme-fade *::before { transition: background-color .45s
 .plex-opt span { font-size: 13px; }
 .plex-spin { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: #e5a00d; animation: plexspin .8s linear infinite; }
 @keyframes plexspin { to { transform: rotate(360deg); } }
+.plex-bad { background: color-mix(in srgb, var(--live) 12%, var(--surface)); border-color: color-mix(in srgb, var(--live) 45%, transparent); }
+.plex-bad b { color: var(--live); }
