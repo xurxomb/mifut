@@ -564,6 +564,7 @@
       ${hasScore(m) ? `<div class="sd-reveal"><button data-reveal="${m.id}" class="${isShown ? 'on' : ''}">${isShown ? 'Ocultar resultado' : 'Ver resultado'}</button></div>` : ''}
       ${isShown && m.note ? `<div class="sd-note">${esc(m.note)}</div>` : ''}
       <div class="sd-sec"><h3>Dónde verlo en España</h3><div class="chs">${chs}</div></div>
+      ${['pre', 'delayed', 'live', 'ht', 'break', 'pens'].includes(phase(m)) && window.MiFuPlex ? `<div class="sd-sec"><h3>Grabar en Plex</h3><div class="plex" id="plexBox"></div></div>` : ''}
       <div class="sd-sec"><h3>Información</h3><div class="info">
         <div><small>Competición</small><b>${esc(comp.name)}</b></div>
         <div><small>Ronda</small><b>${esc(m.rl)}</b></div>
@@ -571,6 +572,62 @@
       </div></div>
       <a class="sd-link" href="https://www.espn.com.mx/futbol/partido/_/juegoId/${m.id}" target="_blank" rel="noopener">Ficha en ESPN<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 17L17 7M9 7h8v8"/></svg></a>`;
     if (!refresh) showSheet();
+    if ($('#plexBox')) plexRender(m);
+  }
+
+  // ---------- Plex: grabar el partido ----------
+  let plexCands = [];
+  const hm = (t) => F.time.format(new Date(t * 1000));
+  const teamNames = (id) => { const x = T[id] || {}; return [x.n, x.s].filter(Boolean); };
+  const plexBtn = (act, txt, cls = '') => `<button class="plex-btn ${cls}" data-plex="${act}">${txt}</button>`;
+  async function plexRender(m, msg = '') {
+    const box = $('#plexBox'); if (!box || sheetId !== m.id) return;
+    const P = window.MiFuPlex;
+    if (!P.connected()) {
+      box.innerHTML = `<p class="plex-tx">Conecta tu cuenta de Plex una vez y podrás grabar cualquier partido desde aquí.</p>${plexBtn('login', 'Conectar con Plex')}`;
+      return;
+    }
+    const rec = P.recs()[m.id];
+    if (rec) {
+      box.innerHTML = `<p class="plex-tx">Comprobando la grabación…</p>`;
+      const ok = await P.exists(rec.key).catch(() => null);
+      if (sheetId !== m.id) return;
+      if (ok === false) { P.saveRec(m.id, null); return plexRender(m, 'La grabación ya no existe en Plex.'); }
+      box.innerHTML = `<div class="plex-ok"><b>● Grabación programada</b><span>Canal ${rec.ch} · ${esc(rec.title)}</span><small>${hm(rec.begins)}–${hm(rec.ends)} (más los márgenes de Plex)</small></div>${plexBtn('cancel', 'Cancelar grabación', 'ghost')}`;
+      return;
+    }
+    box.innerHTML = `${msg ? `<p class="plex-tx">${esc(msg)}</p>` : ''}${plexBtn('find', 'Grabar en Plex')}<button class="plex-link" data-plex="logout">Desconectar Plex</button>`;
+  }
+  async function plexAction(act) {
+    const m = BY.get(sheetId); const box = $('#plexBox'); if (!m || !box) return;
+    const P = window.MiFuPlex;
+    const busy = (t) => { box.innerHTML = `<p class="plex-tx"><span class="plex-spin"></span>${esc(t)}</p>`; };
+    try {
+      if (act === 'login') { busy('Inicia sesión en la ventana de Plex…'); await P.login(); toast('Plex conectado'); return plexRender(m); }
+      if (act === 'logout') { P.logout(); toast('Plex desconectado'); return plexRender(m); }
+      if (act === 'cancel') {
+        busy('Cancelando…'); await P.cancel(P.recs()[m.id].key); P.saveRec(m.id, null); toast('Grabación cancelada'); return plexRender(m);
+      }
+      if (act === 'find') {
+        busy('Buscando el partido en la guía de Plex…');
+        plexCands = await P.find(m, { h: teamNames(m.h), a: teamNames(m.a) });
+        if (sheetId !== m.id) return;
+        if (!plexCands.length) return plexRender(m, 'No encuentro este partido en la guía de Plex. La guía cubre unos 7 días: si falta más, inténtalo más adelante.');
+        if (plexCands.length === 1) return plexAction('pick:0');
+        box.innerHTML = `<p class="plex-tx">Se emite en varios canales. ¿Cuál grabo?</p>` + plexCands.slice(0, 4).map((c, i) =>
+          `<button class="plex-opt" data-plex="pick:${i}"><b>Canal ${c.ch}</b><span>${esc(c.title)}</span><small>${hm(c.begins)}–${hm(c.ends)}</small></button>`).join('');
+        return;
+      }
+      if (act.startsWith('pick:')) {
+        const c = plexCands[Number(act.slice(5))]; if (!c) return;
+        busy(`Programando en el canal ${c.ch}…`);
+        const rec = await P.record(c);
+        P.saveRec(m.id, rec); toast(`Grabación programada en el canal ${c.ch}`);
+        return plexRender(m);
+      }
+    } catch (e) {
+      plexRender(m, e.message || 'Algo ha fallado con Plex');
+    }
   }
   function openCalSheet() {
     sheetMode = 'cal'; sheetId = null;
@@ -674,6 +731,8 @@
   // ---------- events ----------
   function bind() {
     document.addEventListener('click', (e) => {
+      const px = e.target.closest('[data-plex]');
+      if (px) { e.stopPropagation(); plexAction(px.dataset.plex); return; }
       const el = e.target.closest('[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');
       if (!el) return;
       if (el.id === 'themeBtn') { toggleTheme(); return; }

@@ -871,3 +871,20 @@ html.theme-fade *, html.theme-fade *::before { transition: background-color .45s
 .chq-logo.lg-dazn img, .chq-logo.lg-orange img { height: 50px; border-radius: 8px; }
 .chq-logo.lg-dazn img { box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); }
 .chq-logo.lg-dazn, .chq-logo.lg-orange { justify-content: start; }
+
+/* ==========================================================
+   Grabar en Plex
+   ========================================================== */
+.plex { display: grid; gap: 10px; }
+.plex-tx { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; display: flex; align-items: center; gap: 10px; }
+.plex-btn { height: 46px; border-radius: 999px; border: 0; font: inherit; font-weight: 700; cursor: pointer; background: #e5a00d; color: #1a1300; }
+.plex-btn:active { transform: scale(.98); }
+.plex-btn.ghost { background: var(--surface); color: var(--text); border: 1px solid var(--line-2); }
+.plex-link { justify-self: center; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.plex-ok { display: grid; gap: 3px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, #e5a00d 14%, var(--surface)); border: 1px solid color-mix(in srgb, #e5a00d 40%, transparent); }
+.plex-ok b { color: #e5a00d; }
+.plex-ok small, .plex-opt small { color: var(--muted); }
+.plex-opt { display: grid; gap: 2px; text-align: left; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-2); color: var(--text); font: inherit; cursor: pointer; }
+.plex-opt span { font-size: 13px; }
+.plex-spin { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: #e5a00d; animation: plexspin .8s linear infinite; }
+@keyframes plexspin { to { transform: rotate(360deg); } }

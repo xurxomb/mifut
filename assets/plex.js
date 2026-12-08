@@ -1,0 +1,146 @@
+/* ==========================================================
+   MiFU · grabar partidos en Plex (DVR)
+   ----------------------------------------------------------
+   · Inicio de sesión con el flujo oficial de Plex (PIN): el token se guarda
+     solo en este navegador (localStorage), nunca sale a otro sitio.
+   · Busca el partido en la guía de Live TV de tu servidor (equipos + hora)
+     y crea la grabación fijada a ESE canal (prefs[lineupChannel]).
+   ========================================================== */
+(() => {
+  'use strict';
+
+  const K = 'mifut.plex.';
+  const get = (k) => { try { return JSON.parse(localStorage.getItem(K + k)); } catch { return null; } };
+  const set = (k, v) => { try { v == null ? localStorage.removeItem(K + k) : localStorage.setItem(K + k, JSON.stringify(v)); } catch { /* */ } };
+
+  let cid = get('cid');
+  if (!cid) { cid = 'mifut-' + (crypto.randomUUID?.() || Math.random().toString(36).slice(2)); set('cid', cid); }
+  const HDR = { Accept: 'application/json', 'X-Plex-Product': 'MiFU', 'X-Plex-Client-Identifier': cid, 'X-Plex-Device-Name': 'MiFU' };
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function req(url, { method = 'GET', token, timeout = 12000 } = {}) {
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), timeout);
+    try {
+      const r = await fetch(url, { method, signal: c.signal, headers: token ? { ...HDR, 'X-Plex-Token': token } : HDR });
+      if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
+      const txt = await r.text();
+      return txt ? JSON.parse(txt) : {};
+    } finally { clearTimeout(t); }
+  }
+
+  // ---------- sesión ----------
+  const connected = () => !!get('token');
+  async function login() {
+    // La ventana se abre YA (dentro del clic) para que el navegador no la bloquee
+    const w = window.open('about:blank', 'plexauth', 'width=520,height=720');
+    const pin = await req('https://plex.tv/api/v2/pins?strong=true', { method: 'POST' });
+    const url = 'https://app.plex.tv/auth#?' + new URLSearchParams({ clientID: cid, code: pin.code, 'context[device][product]': 'MiFU' });
+    if (w) w.location.href = url; else location.href = url;
+    for (let i = 0; i < 150; i++) {       // ~5 min
+      await sleep(2000);
+      const p = await req(`https://plex.tv/api/v2/pins/${pin.id}`).catch(() => null);
+      if (p?.authToken) { set('token', p.authToken); set('server', null); try { w?.close(); } catch { /* */ } return true; }
+      if (w && w.closed && i > 5) break;
+    }
+    throw new Error('No se completó el inicio de sesión');
+  }
+  function logout() { set('token', null); set('server', null); set('recs', null); }
+
+  // ---------- servidor ----------
+  let srvCache = null;
+  async function server() {
+    if (srvCache) return srvCache;
+    const token = get('token'); if (!token) throw new Error('Conecta primero con Plex');
+    const res = await req('https://plex.tv/api/v2/resources?includeHttps=1&includeRelay=1', { token });
+    const servers = res.filter((r) => /server/.test(r.provides) && r.owned);
+    if (!servers.length) throw new Error('No encuentro tu servidor Plex');
+    const saved = get('server');
+    servers.sort((a, b) => (b.clientIdentifier === saved) - (a.clientIdentifier === saved) || (b.presence - a.presence));
+    for (const s of servers) {
+      const conns = [...s.connections].sort((a, b) => (b.local - a.local) || (a.relay - b.relay));
+      for (const c of conns) {
+        try {
+          await req(c.uri + '/identity', { token: s.accessToken, timeout: c.local ? 3500 : 8000 });
+          const dvrs = await req(c.uri + '/livetv/dvrs', { token: s.accessToken });
+          const dvr = dvrs.MediaContainer?.Dvr?.[0];
+          if (!dvr) continue;
+          set('server', s.clientIdentifier);
+          srvCache = { uri: c.uri, token: s.accessToken, name: s.name, epg: dvr.epgIdentifier, relay: c.relay };
+          return srvCache;
+        } catch { /* probamos la siguiente conexión */ }
+      }
+    }
+    throw new Error('No llego a tu Plex (¿está encendido el Mac?)');
+  }
+  const api = async (path, opts = {}) => { const s = await server(); return req(s.uri + path, { token: s.token, ...opts }); };
+
+  // ---------- buscar el partido en la guía ----------
+  const STOP = new Set(['fc', 'cf', 'cd', 'ud', 'sd', 'rcd', 'rc', 'ca', 'sad', 'club', 'de', 'del', 'la', 'el', 'balompie', 'futbol', 'afc', 'ac', 'as',
+    'sc', 'fk', 'sk', 'ssc', 'calcio', 'football', 'the', 'cp', 'sv', 'bk', 'if', 'aif', 'kv', 'nk', 'gnk', 'hnk', 'jk', 'sl', 'cfc', 'ad', 'ue', 'ce',
+    'scd', 'sdc', 'ssd', 'us', 'cs', 'fsv', 'tsg', 'vfb', 'vfl', 'osc', 'ogc', 'rb', 'psv', 'real', 'city', 'united']);
+  const ALIAS = { at: 'atletico', atl: 'atletico', atleti: 'atletico', inter: 'internazionale', psg: 'paris', utd: 'united', munich: 'munchen',
+    muenchen: 'munchen', oporto: 'porto', brujas: 'brugge', praga: 'praha', prague: 'praha', lisboa: 'lisbon', atenas: 'athens', bilbao: 'athletic',
+    santander: 'racing', coruna: 'deportivo', napoles: 'napoli', naples: 'napoli', leverkusen: 'leverkusen', gladbach: 'monchengladbach' };
+  const toks = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ')
+    .split(/\s+/).filter(Boolean).map((t) => ALIAS[t] || t);
+  // fuerza con la que un equipo aparece en un título (0 = no aparece)
+  function teamScore(names, titleToks) {
+    const ts = new Set(titleToks); let best = 0;
+    for (const n of names) {
+      const all = toks(n); const key = all.filter((t) => !STOP.has(t) && t.length > 2);
+      const use = key.length ? key : all.filter((t) => t.length > 2);
+      if (!use.length) continue;
+      const hit = use.filter((t) => ts.has(t) || [...ts].some((x) => x.length > 4 && t.length > 4 && (x.startsWith(t.slice(0, 5)) || t.startsWith(x.slice(0, 5))))).length;
+      best = Math.max(best, hit / use.length + (hit ? 0.5 : 0));
+    }
+    return best;
+  }
+
+  async function find(match, teams) {
+    const s = await server();
+    const k = Math.floor(Date.parse(match.d) / 1000);
+    const q = `type=4&beginsAt%3E=${k - 5400}&beginsAt%3C=${k + 1800}`;
+    const g = await api(`/${s.epg}/grid?${q}`);
+    const items = g.MediaContainer?.Metadata || [];
+    const out = [];
+    for (const it of items) {
+      const md = it.Media?.[0] || {};
+      const ch = Number(md.channelVcn || md.channelIdentifier);
+      const title = `${it.grandparentTitle || ''} ${it.title || ''}`;
+      const tt = toks(title);
+      const h = teamScore(teams.h, tt), a = teamScore(teams.a, tt);
+      if (!h || !a) continue;
+      const score = h + a + (/directo/i.test(title) ? 0.3 : 0) - (ch >= 900 ? 5 : 0) - Math.abs(md.beginsAt - k) / 36000;
+      out.push({ it, ch, chName: md.channelTitle || md.channelCallSign || '', begins: md.beginsAt, ends: md.endsAt, title: it.grandparentTitle || it.title, score });
+    }
+    out.sort((x, y) => y.score - x.score);
+    // un candidato por canal
+    // los canales 900+ son señales de reserva: solo si no hay ningún canal principal
+    const main = out.filter((c) => c.ch < 900);
+    const seen = new Set();
+    return (main.length ? main : out).filter((c) => !seen.has(c.ch) && seen.add(c.ch));
+  }
+
+  // ---------- grabar / cancelar ----------
+  async function record(cand) {
+    const t = (await api('/media/subscriptions/template?guid=' + encodeURIComponent(cand.it.guid))).MediaContainer.SubscriptionTemplate[0].MediaSubscription[0];
+    const p = new URLSearchParams(t.parameters);
+    p.set('type', t.type); p.set('targetLibrarySectionID', t.targetLibrarySectionID);
+    for (const st of t.Setting || []) p.set(`prefs[${st.id}]`, st.value);
+    p.set('prefs[lineupChannel]', cand.it.Media[0].channelIdentifier); // fija el canal: Plex no puede irse a otro
+    const r = await api('/media/subscriptions?' + p + '&includeGrabs=1', { method: 'POST' });
+    const sub = r.MediaContainer?.MediaSubscription?.[0];
+    if (!sub) throw new Error('Plex no ha creado la grabación');
+    return { key: sub.key, ch: cand.ch, chName: cand.chName, begins: cand.begins, ends: cand.ends, title: cand.title };
+  }
+  async function cancel(key) { await api('/media/subscriptions/' + key, { method: 'DELETE' }); }
+  async function exists(key) {
+    try { await api('/media/subscriptions/' + key); return true; } catch (e) { if (e.status === 404) return false; throw e; }
+  }
+
+  // grabaciones hechas desde MiFU: { idPartido: {key, ch, ...} }
+  const recs = () => get('recs') || {};
+  const saveRec = (id, v) => { const r = recs(); if (v) r[id] = v; else delete r[id]; set('recs', r); };
+
+  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, recs, saveRec };
+})();
