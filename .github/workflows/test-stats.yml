@@ -1,0 +1,17 @@
+name: test-stats
+on:
+  push:
+    branches: [stats-test]
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/build-data.mjs
+        env:
+          PAGES_URL: https://xurxomb.github.io/mifut
+      - run: node -e "const d=require('./data/matches.json');console.log(JSON.stringify(d.stats,null,1).slice(0,6000))"
+      - uses: actions/upload-artifact@v4
+        with: { name: data, path: data/matches.json }
