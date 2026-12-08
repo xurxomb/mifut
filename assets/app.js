@@ -116,13 +116,21 @@
     const pen = m.pen && (m.pen[0] || m.pen[1]) ? `<span class="pen">pen. ${m.pen[0]}–${m.pen[1]}</span>` : '';
     return `<button class="score shown" data-reveal="${m.id}" aria-label="Ocultar resultado"><span class="d">${m.sc[0]}</span><span class="sep">–</span><span class="d">${m.sc[1]}</span>${pen}</button>`;
   }
+  // ● rojo = grabación programada en Plex (parpadea mientras graba; naranja = en conflicto)
+  const REC = new Map();
+  const recDot = (m) => {
+    const st = REC.get(m.id); if (!st) return '';
+    const cls = st === 'inprogress' ? ' on' : st === 'error' ? ' err' : '';
+    const tip = st === 'inprogress' ? 'Grabando ahora' : st === 'error' ? 'Grabación en conflicto' : 'Grabación programada';
+    return `<span class="rec-dot${cls}" title="${tip}" aria-label="${tip}"></span>`;
+  };
   function midHtml(m, big = false) {
     const ph = phase(m);
     if (ph === 'pre' || ph === 'delayed' || ph === 'postponed' || ph === 'canceled' || !hasScore(m)) {
       const t = F.time.format(new Date(m.d));
-      return `<div class="kick">${t}</div>${statusPill(m)}`;
+      return `<div class="kick">${t}</div>${statusPill(m)}${recDot(m)}`;
     }
-    return `${scoreBtn(m)}${statusPill(m)}`;
+    return `${scoreBtn(m)}${statusPill(m)}${recDot(m)}`;
   }
 
   // ---------- pieces ----------
@@ -316,7 +324,7 @@
     const tv = tvIcons(m);
     let mid;
     if (live) mid = midHtml(m, true);
-    else mid = `<div class="kick">${F.time.format(new Date(m.d))}</div><span class="hdate">${cap(F.dm.format(keyDate(m._day)).replace('.', ''))} · ${F.wd.format(keyDate(m._day)).replace('.', '')}</span><span class="countdown" data-cd="${m.d}">${countdown(m.d)}</span>`;
+    else mid = `<div class="kick">${F.time.format(new Date(m.d))}</div><span class="hdate">${cap(F.dm.format(keyDate(m._day)).replace('.', ''))} · ${F.wd.format(keyDate(m._day)).replace('.', '')}</span><span class="countdown" data-cd="${m.d}">${countdown(m.d)}</span>${recDot(m)}`;
     return `<article class="hcard ${live ? 'is-live' : ''} ${isFav(m) ? 'fav' : ''}" data-id="${m.id}" style="--h:#${t.c};--a:#${a.c};--i:${i}">
       <div class="hcard-top">${compLogo(comp)}<span>${esc(comp.short)} · ${esc(m.rl)}</span><span class="tv-mini">${tv}</span></div>
       <div class="hcard-body">
@@ -611,10 +619,10 @@
     const P = window.MiFuPlex;
     const busy = (t) => { box.innerHTML = `<p class="plex-tx"><span class="plex-spin"></span>${esc(t)}</p>`; };
     try {
-      if (act === 'login') { busy('Inicia sesión en la ventana de Plex…'); await P.login(); toast('Plex conectado'); return plexRender(m); }
-      if (act === 'logout') { P.logout(); toast('Plex desconectado'); return plexRender(m); }
+      if (act === 'login') { busy('Inicia sesión en la ventana de Plex…'); await P.login(); toast('Plex conectado'); plexSync(); return plexRender(m); }
+      if (act === 'logout') { P.logout(); toast('Plex desconectado'); const ids = [...REC.keys()]; REC.clear(); patch(ids); renderHero(); return plexRender(m); }
       if (act === 'cancel') {
-        busy('Cancelando…'); await P.cancel(P.recs()[m.id].key); P.saveRec(m.id, null); toast('Grabación cancelada'); return plexRender(m);
+        busy('Cancelando…'); await P.cancel(P.recs()[m.id].key); P.saveRec(m.id, null); toast('Grabación cancelada'); REC.delete(m.id); patch([m.id]); renderHero(); return plexRender(m);
       }
       if (act === 'find') {
         busy('Buscando el partido en la guía de Plex…');
@@ -635,12 +643,32 @@
         const c = plexCands[Number(act.slice(5))]; if (!c) return;
         busy(`Programando en el canal ${c.ch}…`);
         const rec = await P.record(c, mayGoExtra(m) ? { endOffsetMinutes: 45 } : {});
-        P.saveRec(m.id, rec); toast(`Grabación programada en el canal ${c.ch}`);
+        P.saveRec(m.id, rec); toast(`Grabación programada en el canal ${c.ch}`); REC.set(m.id, 'scheduled'); patch([m.id]); renderHero(); plexSync();
         return plexRender(m);
       }
     } catch (e) {
       plexRender(m, e.message || 'Algo ha fallado con Plex');
     }
+  }
+  // lee de Plex qué partidos tienen grabación (de cualquier dispositivo) y pinta el punto rojo
+  let syncing = false;
+  async function plexSync() {
+    const P = window.MiFuPlex; if (!P || !P.connected() || syncing) return;
+    syncing = true;
+    try {
+      const grabs = await P.scheduled();
+      const now = Date.now(), before = new Map(REC);
+      REC.clear();
+      for (const m of M) {
+        const k = Date.parse(m.d);
+        if (k < now - 4 * 36e5 || k > now + 10 * 864e5) continue;
+        const teams = { h: teamNames(m.h), a: teamNames(m.a) };
+        const g = grabs.find((x) => Math.abs(x.begins * 1000 - k) < 2 * 36e5 && P.sameMatch(x.title, teams));
+        if (g) REC.set(m.id, g.status);
+      }
+      const changed = [...new Set([...before.keys(), ...REC.keys()])].filter((id) => before.get(id) !== REC.get(id));
+      if (changed.length) { patch(changed); renderHero(); }
+    } catch { /* sin conexión con Plex: no pasa nada */ } finally { syncing = false; }
   }
   function openCalSheet() {
     sheetMode = 'cal'; sheetId = null;
@@ -813,7 +841,7 @@
       if (dy > 110) { closeSheet(); setTimeout(() => { panel.style.transform = ''; panel.style.transition = ''; }, 300); }
       else { panel.style.transform = ''; setTimeout(() => { panel.style.transition = ''; }, 260); }
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollLive(true); maybeReload(); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollLive(true); maybeReload(); plexSync(); } });
   }
 
   // ---------- arrastrar hacia abajo para recargar (como F5) ----------
@@ -977,6 +1005,7 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => renderStrip());
     addEventListener('load', () => renderStrip());
     pollLive();
+    plexSync();
   }
   boot();
 })();

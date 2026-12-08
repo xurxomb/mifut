@@ -890,3 +890,8 @@ html.theme-fade *, html.theme-fade *::before { transition: background-color .45s
 @keyframes plexspin { to { transform: rotate(360deg); } }
 .plex-bad { background: color-mix(in srgb, var(--live) 12%, var(--surface)); border-color: color-mix(in srgb, var(--live) 45%, transparent); }
 .plex-bad b { color: var(--live); }
+.rec-dot { display: block; width: 8px; height: 8px; margin: 5px auto 0; border-radius: 50%; background: #ff2d46; box-shadow: 0 0 0 3px color-mix(in srgb, #ff2d46 22%, transparent); }
+.rec-dot.on { animation: recpulse 1.2s ease-in-out infinite; }
+.rec-dot.err { background: #ff9f1a; box-shadow: 0 0 0 3px color-mix(in srgb, #ff9f1a 25%, transparent); }
+.hmid .rec-dot { width: 10px; height: 10px; }
+@keyframes recpulse { 50% { opacity: .35; } }

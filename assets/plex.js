@@ -162,8 +162,21 @@
   }
 
   // grabaciones hechas desde MiFU: { idPartido: {key, ch, ...} }
+  // todas las grabaciones programadas en Plex (hechas desde MiFU, el Apple TV o donde sea)
+  async function scheduled() {
+    const r = await api('/media/subscriptions?includeGrabs=1');
+    const out = [];
+    for (const sub of r.MediaContainer?.MediaSubscription || []) {
+      for (const g of sub.MediaGrabOperation || []) {
+        const md = g.Metadata || {}; const me = md.Media?.[0] || {};
+        out.push({ key: sub.key, status: g.status, title: `${md.grandparentTitle || ''} ${md.title || ''}`, begins: me.beginsAt, ch: me.channelVcn });
+      }
+    }
+    return out;
+  }
+  const sameMatch = (title, teams) => { const tt = toks(title); return teamScore(teams.h, tt) > 0 && teamScore(teams.a, tt) > 0; };
   const recs = () => get('recs') || {};
   const saveRec = (id, v) => { const r = recs(); if (v) r[id] = v; else delete r[id]; set('recs', r); };
 
-  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, recs, saveRec };
+  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, scheduled, sameMatch, recs, saveRec };
 })();
