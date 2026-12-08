@@ -18,13 +18,16 @@
   const HDR = { Accept: 'application/json', 'X-Plex-Product': 'MiFU', 'X-Plex-Client-Identifier': cid, 'X-Plex-Device-Name': 'MiFU' };
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function req(url, { method = 'GET', token, timeout = 12000 } = {}) {
+  async function req(url, { method = 'GET', token, timeout = 25000 } = {}) {
     const c = new AbortController(); const t = setTimeout(() => c.abort(), timeout);
     try {
       const r = await fetch(url, { method, signal: c.signal, headers: token ? { ...HDR, 'X-Plex-Token': token } : HDR });
       if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
       const txt = await r.text();
       return txt ? JSON.parse(txt) : {};
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('Plex no responde (tiempo de espera agotado)');
+      throw e;
     } finally { clearTimeout(t); }
   }
 
@@ -60,7 +63,7 @@
       const conns = [...s.connections].sort((a, b) => (b.local - a.local) || (a.relay - b.relay));
       for (const c of conns) {
         try {
-          await req(c.uri + '/identity', { token: s.accessToken, timeout: c.local ? 3500 : 8000 });
+          await req(c.uri + '/identity', { token: s.accessToken, timeout: c.local ? 3000 : 10000 });
           const dvrs = await req(c.uri + '/livetv/dvrs', { token: s.accessToken });
           const dvr = dvrs.MediaContainer?.Dvr?.[0];
           if (!dvr) continue;
@@ -72,7 +75,16 @@
     }
     throw new Error('No llego a tu Plex (¿está encendido el Mac?)');
   }
-  const api = async (path, opts = {}) => { const s = await server(); return req(s.uri + path, { token: s.token, ...opts }); };
+  // Si cambias de red (wifi → 5G) la conexión guardada deja de valer: se busca otra y se reintenta una vez
+  const api = async (path, opts = {}) => {
+    const s = await server();
+    try { return await req(s.uri + path, { token: s.token, ...opts }); } catch (e) {
+      if (e.status) throw e;            // respuesta HTTP real de Plex (404, 400…): no es problema de red
+      srvCache = null;
+      const s2 = await server();
+      return req(s2.uri + path, { token: s2.token, ...opts });
+    }
+  };
 
   // ---------- buscar el partido en la guía ----------
   const STOP = new Set(['fc', 'cf', 'cd', 'ud', 'sd', 'rcd', 'rc', 'ca', 'sad', 'club', 'de', 'del', 'la', 'el', 'balompie', 'futbol', 'afc', 'ac', 'as',
