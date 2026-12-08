@@ -597,11 +597,42 @@
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800);
   }
 
+  // ---------- tema claro / oscuro ----------
+  function syncThemeBtn() {
+    const light = document.documentElement.dataset.theme === 'light';
+    const b = $('#themeBtn');
+    b.setAttribute('aria-label', light ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro');
+    $('meta[name=theme-color]').setAttribute('content', light ? '#f2f3ee' : '#0b0c0b');
+  }
+  function toggleTheme() {
+    const root = document.documentElement;
+    const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+    const b = $('#themeBtn');
+    b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+    const apply = () => { root.dataset.theme = next; store.set('theme', next); syncThemeBtn(); };
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!document.startViewTransition || reduce) {
+      root.classList.add('theme-fade'); apply(); setTimeout(() => root.classList.remove('theme-fade'), 500);
+      return;
+    }
+    const r = b.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    root.classList.add('theme-vt');
+    const t = document.startViewTransition(apply);
+    t.ready.then(() => {
+      root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+        { duration: 650, easing: 'cubic-bezier(.65,0,.25,1)', pseudoElement: '::view-transition-new(root)' });
+    }).catch(() => {});
+    t.finished.finally(() => root.classList.remove('theme-vt'));
+  }
+
   // ---------- events ----------
   function bind() {
     document.addEventListener('click', (e) => {
-      const el = e.target.closest('[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#revealBtn,#prevBtn,#nextBtn,#calBtn');
+      const el = e.target.closest('[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');
       if (!el) return;
+      if (el.id === 'themeBtn') { toggleTheme(); return; }
       if (el.id === 'revealBtn') {
         S.reveal = !S.reveal; S.peek.clear(); S.peekTable.clear(); refreshReveal();
         toast(S.reveal ? 'Resultados visibles' : 'Resultados ocultos');
@@ -820,6 +851,7 @@
     S.day = defaultDay(filtered(S.comp));
     for (const c of Object.keys(COMPS)) S.round[c] = currentRound(roundsOf(c));
     bind();
+    syncThemeBtn();
     pullToRefresh();
     const setTop = () => document.documentElement.style.setProperty('--top', ($('.brandbar').offsetHeight || 64) + 'px');
     setTop(); addEventListener('resize', setTop);
