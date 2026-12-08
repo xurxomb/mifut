@@ -29,6 +29,14 @@
   const todayKey = () => dayKey(new Date());
   const addDays = (k, n) => { const d = keyDate(k); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const cdn = (p, s = 80) => (p ? `https://a.espncdn.com/combiner/i?img=${p}&w=${s}&h=${s}&scale=crop&cquality=80` : '');
+  // Los logos oficiales traen texto (Champions, Supercopa) y el símbolo queda diminuto.
+  // Se amplía y centra solo el símbolo para que todos ocupen lo mismo dentro del círculo.
+  const LOGO_FIT = { ucl: [2.1, 24.8], super: [1.58, 13.2] };
+  const compLogo = (c, cls = '') => {
+    const f = LOGO_FIT[c.id];
+    const st = f ? ` style="transform:scale(${f[0]}) translateY(${f[1]}%)"` : '';
+    return `<span class="lg-w ${cls}"><img src="${cdn(c.logo, f ? 200 : 120)}" alt=""${st}></span>`;
+  };
   const relTime = (iso) => {
     const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
     if (m < 1) return 'ahora mismo';
@@ -218,7 +226,7 @@
         ? `<span class="c-logo fav"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/></svg></span>`
         : c.id === 'all'
         ? `<span class="c-logo all"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8l3 2.2-1.2 3.6h-3.6L9 10.2z"/></svg></span>`
-        : `<span class="c-logo"><img src="${cdn(c.logo, 64)}" alt=""></span>`;
+        : compLogo(c, 'c-logo');
       const n = upcoming(c.id);
       return `<button class="comp" role="radio" data-comp="${c.id}" style="--c:${COMP_COLOR[c.id] || 'var(--accent)'}" aria-checked="${c.id === cur}" ${S.view === 'rounds' && (c.id === 'all' || c.id === 'fav') ? 'hidden' : ''}>
         ${logo}<span>${esc(c.short)}</span>${n ? `<span class="c-count" title="Hoy">${n}</span>` : ''}</button>`;
@@ -269,7 +277,7 @@
     if (live) mid = midHtml(m, true);
     else mid = `<div class="kick">${F.time.format(new Date(m.d))}</div><span class="hdate">${cap(F.dm.format(keyDate(m._day)).replace('.', ''))} · ${F.wd.format(keyDate(m._day)).replace('.', '')}</span><span class="countdown" data-cd="${m.d}">${countdown(m.d)}</span>`;
     return `<article class="hcard ${live ? 'is-live' : ''} ${isFav(m) ? 'fav' : ''}" data-id="${m.id}" style="--h:#${t.c};--a:#${a.c};--i:${i}">
-      <div class="hcard-top"><img src="${cdn(comp.logo, 40)}" alt=""><span>${esc(comp.short)} · ${esc(m.rl)}</span><span class="tv-mini">${tv}</span></div>
+      <div class="hcard-top">${compLogo(comp)}<span>${esc(comp.short)} · ${esc(m.rl)}</span><span class="tv-mini">${tv}</span></div>
       <div class="hcard-body">
         <div class="hteam">${crest(m.h, 120)}<span class="${FAV.includes(m.h) ? 'is-fav' : ''}">${esc(t.s || t.n)}</span></div>
         <div class="hmid mid">${mid}</div>
@@ -311,7 +319,7 @@
   function compGroup(c, ms, startIndex, label) {
     const comp = COMPS[c];
     return `<section class="group">
-      <div class="group-h" style="--c:${COMP_COLOR[c]}"><span class="g-logo"><img src="${cdn(comp.logo, 48)}" alt=""></span><b>${esc(comp.name)}</b><span>${esc(label || '')}</span><span class="g-line"></span></div>
+      <div class="group-h" style="--c:${COMP_COLOR[c]}">${compLogo(comp, 'g-logo')}<b>${esc(comp.name)}</b><span>${esc(label || '')}</span><span class="g-line"></span></div>
       <div class="card">${ms.map((m, i) => matchRow(m, startIndex + i)).join('')}</div>
     </section>`;
   }
@@ -360,7 +368,7 @@
         const t = todayKey();
         const rel = k === t ? 'Hoy · ' : k === addDays(t, 1) ? 'Mañana · ' : '';
         html += `<section class="group">
-          <div class="group-h" style="--c:${COMP_COLOR[S.rcomp]}"><span class="g-logo"><img src="${cdn(comp.logo, 48)}" alt=""></span><b>${rel}${rel ? F.long.format(d) : cap(F.long.format(d))}</b><span class="g-line"></span></div>
+          <div class="group-h" style="--c:${COMP_COLOR[S.rcomp]}">${compLogo(comp, 'g-logo')}<b>${rel}${rel ? F.long.format(d) : cap(F.long.format(d))}</b><span class="g-line"></span></div>
           <div class="card">${ms.map((m, i) => matchRow(m, idx + i)).join('')}</div></section>`;
         idx += ms.length;
       }
@@ -502,7 +510,7 @@
       return `<div class="ch ${free ? 'free' : c.b}"><span class="ch-ico">${ini}</span><div><b>${esc(c.n)}</b>${c.dl ? `<small>Dial ${esc(c.dl)}</small>` : free ? '<small>Con registro gratuito en la app de DAZN</small>' : ''}</div></div>`;
     }).join('') : `<div class="ch"><span class="ch-ico">?</span><div><b>Canal por confirmar</b><small>Se actualiza automáticamente</small></div></div>`;
     $('#sheetBody').innerHTML = `
-      <div class="sd-top"><img src="${cdn(comp.logo, 40)}" alt=""><span id="sheetTitle">${esc(comp.name)} · ${esc(m.rl)}</span></div>
+      <div class="sd-top">${compLogo(comp)}<span id="sheetTitle">${esc(comp.name)} · ${esc(m.rl)}</span></div>
       <div class="sd-hero" style="--h:#${t.c};--a:#${a.c}">
         <div class="hteam">${crest(m.h, 160)}<span>${esc(t.n)}</span></div>
         <div class="hmid mid" data-sheet-mid>${midHtml(m, true)}</div>

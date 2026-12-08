@@ -579,14 +579,11 @@ body { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .rail .hcard:first-child .score .q { background: rgba(15, 17, 5, .14); color: rgba(15, 17, 5, .6); }
 .rail .hcard:first-child .score .sep { color: rgba(15, 17, 5, .5); }
 .rail .hcard:first-child .st.ft { background: var(--on-accent); color: var(--accent); border: 0; }
-.rail .hcard:first-child .hcard-top img { background: #fff; border-radius: 50%; padding: 2px; width: 22px; height: 22px; }
-.hcard-top img { background: #fff; border-radius: 50%; padding: 2px; width: 22px; height: 22px; }
 .hero-title { text-transform: none; letter-spacing: 0; font-size: 18px; color: var(--text); font-weight: 600; }
 .hero-title.next .dot { background: var(--accent); }
 
 /* ficha y varios */
 .sd-hero { border-radius: 28px; background: var(--surface-2); }
-.sd-top img { background: #fff; border-radius: 50%; padding: 2px; width: 24px; height: 24px; }
 .ch, .info div { border-radius: 20px; }
 .sd-link { border-radius: 999px; }
 .side-extra { border-radius: var(--radius); }
@@ -680,3 +677,11 @@ body { font-size: 15px; }
 .ptr.armed { box-shadow: none; }
 .brand img { box-shadow: none; }
 .match.is-live { background: linear-gradient(90deg, rgba(255, 59, 92, .05), transparent 40%, transparent 60%, rgba(255, 59, 92, .05)); }
+
+/* ---------- logos de competición: mismo círculo oscuro y mismo tamaño ---------- */
+.lg-w { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #232522, #0e0f0e 75%); border: 1px solid rgba(255, 255, 255, .12); }
+.lg-w img { width: 74%; height: 74%; object-fit: contain; }
+.comp .c-logo.lg-w, .group-h .g-logo.lg-w { width: 30px; height: 30px; background: radial-gradient(circle at 50% 35%, #232522, #0e0f0e 75%); border: 1px solid rgba(255, 255, 255, .12); }
+.comp .c-logo.lg-w img, .group-h .g-logo.lg-w img { width: 74%; height: 74%; }
+.sd-top .lg-w { width: 28px; height: 28px; }
