@@ -708,6 +708,8 @@
     const setTop = () => document.documentElement.style.setProperty('--top', ($('.brandbar').offsetHeight || 64) + 'px');
     setTop(); addEventListener('resize', setTop);
     renderAll();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => renderStrip());
+    addEventListener('load', () => renderStrip());
     pollLive();
   }
   boot();
