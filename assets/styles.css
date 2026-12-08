@@ -812,3 +812,43 @@ html.theme-fade *, html.theme-fade *::before { transition: background-color .45s
 [data-theme="light"] .ptr, [data-theme="light"] .ptr.armed { background: #fff; box-shadow: 0 6px 18px rgba(20, 24, 12, .12); }
 .ptr { top: calc(var(--top) + 2px); transform: translate(-50%, -32px); }
 @media (min-width: 1024px) { .ptr { top: 12px; } }
+
+/* ==========================================================
+   Canales: icono cuadrado por cadena, agrupados
+   ========================================================== */
+.ci { --cb: #3a3d36; flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; overflow: hidden;
+  background: var(--cb); color: #fff; font: normal 800 10px/1 var(--display); letter-spacing: -.02em; text-transform: none; }
+.ci-movistar { --cb: #0a7fd6; font-size: 11.5px; letter-spacing: -.04em; }
+.ci-dazn { --cb: #0c0d0c; font-size: 7.5px; line-height: .86; letter-spacing: .02em; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.ci-dazn.ci-free { box-shadow: inset 0 0 0 1.5px var(--ok); }
+.ci-rtve { --cb: #e2231a; font-size: 12px; }
+.ci-orange { --cb: #ff7900; font-size: 5.5px; font-weight: 700; letter-spacing: 0; place-items: end start; padding: 0 0 3px 2.5px; }
+.ci-stream { --cb: #8b5cf6; font-size: 10px; }
+.ci-ott, .ci-other { --cb: #4a4d45; font-size: 8px; }
+
+.chg { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 3px; border-radius: 9px;
+  background: var(--surface-2); border: 1px solid var(--line); font: 600 13px/1 var(--display); letter-spacing: .02em; text-transform: uppercase; color: var(--text); white-space: nowrap; }
+.chg em { font-style: normal; color: var(--muted); font-weight: 600; }
+.chg.free { color: var(--ok); }
+.chg.more { padding: 0 9px; color: var(--muted); }
+.meta { gap: 6px; }
+
+.tv-mini { display: inline-flex; gap: 3px; }
+.tv-mini .ci { width: 20px; height: 20px; border-radius: 5px; }
+.tv-mini .ci-movistar { font-size: 10.5px; }
+.tv-mini .ci-dazn { font-size: 7px; }
+
+.chs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.chq { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.chq .ci { width: 34px; height: 34px; border-radius: 9px; font-size: 15px; margin-bottom: 6px; }
+.chq .ci-movistar { font-size: 17px; }
+.chq .ci-dazn { font-size: 11px; }
+.chq .ci-orange { font-size: 8px; padding: 0 0 5px 4px; }
+.chq .ci-rtve { font-size: 17px; }
+.chq b { font: 700 17px/1.05 var(--display); text-transform: uppercase; letter-spacing: .01em; color: var(--text); overflow-wrap: anywhere; }
+.chq .chq-br { font-size: 11px; color: var(--muted); font-weight: 500; margin-bottom: 2px; }
+.chq small { font: 500 11px/1.25 var(--font); color: var(--dim); }
+.chq.free b { color: var(--ok); }
+[data-theme="light"] .chg { background: #fff; }
+[data-theme="light"] .chq { background: #fff; }
+[data-theme="light"] .ci-dazn { box-shadow: none; }

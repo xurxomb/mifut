@@ -143,20 +143,59 @@
     return (m.tv || []).filter((c) => !/HDR/.test(c.n))
       .map((c, i) => ({ c, i })).sort((a, b) => (BRAND_ORDER[a.c.b] ?? 3) - (BRAND_ORDER[b.c.b] ?? 3) || a.i - b.i).map((x) => x.c);
   }
-  function tvBadges(m, max = 2) {
+  // Cada canal: icono cuadrado de su cadena + nombre corto del canal dentro de la cadena
+  function chInfo(c) {
+    const n = c.n.replace(/ · .*/, '').trim();
+    const free = /gratis/i.test(c.n);
+    let b = c.b, sub = n, mark = '';
+    if (b === 'movistar') {
+      mark = 'M+';
+      sub = n.replace(/^(Movistar\s*Plus\+|Movistar\+|M\+)\s*/i, '').replace(/Liga de Campeones/i, 'LdC').trim() || 'Plus+';
+    } else if (b === 'dazn') {
+      mark = 'DA<br>ZN';
+      sub = free ? 'Gratis' : n.replace(/^DAZN\s*/i, '').trim();
+    } else if (b === 'rtve') {
+      mark = /play/i.test(n) ? '▶' : /teledeporte/i.test(n) ? 'tdp' : '1';
+      sub = /play/i.test(n) ? 'RTVE Play' : /teledeporte/i.test(n) ? 'Teledeporte' : 'La 1';
+    } else if (b === 'orange') {
+      mark = 'orange';
+      sub = n.replace(/^Orange\s*/i, '').trim();
+    } else if (b === 'stream') {
+      mark = '▶';
+    } else {
+      mark = esc((n.match(/[A-Za-z0-9]/g) || ['T', 'V']).slice(0, 3).join('').toUpperCase());
+    }
+    return { b, free, mark, sub, region: (c.n.match(/ · (.*)$/) || [])[1] || '', dl: c.dl || '' };
+  }
+  const chIco = (x) => `<i class="ci ci-${x.b}${x.free ? ' ci-free' : ''}" aria-hidden="true">${x.mark}</i>`;
+  // Agrupa por cadena (lo gratuito aparte) conservando el orden
+  function chGroups(m) {
+    const g = new Map();
+    for (const c of tvList(m)) {
+      const x = chInfo(c);
+      const k = x.b + (x.free ? '-free' : '');
+      if (!g.has(k)) g.set(k, { x, subs: [], names: [] });
+      if (x.sub) g.get(k).subs.push(x.sub);
+      g.get(k).names.push(c.n);
+    }
+    return [...g.values()];
+  }
+  function tvBadges(m) {
     const ph = phase(m);
-    const tv = tvList(m);
-    if (!tv.length) return ph === 'pre' || isLive(m) ? `<span class="tv tbc">TV por confirmar</span>` : '';
-    const main = tv.filter((c) => !/gratis/i.test(c.n));
-    const free = tv.find((c) => /gratis/i.test(c.n));
-    const pick = (main.length ? main : tv).slice(0, max);
-    let h = pick.map((c) => `<span class="tv ${c.b}">${esc(shortCh(c.n))}</span>`).join('');
-    if (free) h += `<span class="tv free">Gratis en DAZN</span>`;
-    const rest = (main.length ? main : tv).length - pick.length;
-    if (rest > 0) h += `<span class="tv more">+${rest}</span>`;
+    const gs = chGroups(m);
+    if (!gs.length) return ph === 'pre' || isLive(m) ? `<span class="tv tbc">TV por confirmar</span>` : '';
+    const show = gs.slice(0, 3);
+    let h = show.map(({ x, subs, names }) => {
+      const txt = subs.slice(0, 2).join(' · ');
+      const more = subs.length > 2 ? `<em>+${subs.length - 2}</em>` : '';
+      return `<span class="chg${x.free ? ' free' : ''}" title="${esc(names.join(', '))}">${chIco(x)}${txt ? `<span>${esc(txt)}</span>` : ''}${more}</span>`;
+    }).join('');
+    if (gs.length > 3) h += `<span class="chg more">+${gs.length - 3}</span>`;
     return h;
   }
-  const shortCh = (n) => n.replace('M+ Liga de Campeones', 'M+ LdC').replace(/ · .*/, '').replace('Movistar Plus+', 'Movistar Plus+');
+  function tvIcons(m, max = 3) {
+    return chGroups(m).filter((g) => !g.x.free).slice(0, max).map((g) => chIco(g.x)).join('');
+  }
 
   function matchRow(m, i) {
     const ph = phase(m);
@@ -272,7 +311,7 @@
     const t = T[m.h] || {}, a = T[m.a] || {};
     const comp = COMPS[m.c];
     const live = isLive(m);
-    const tv = tvList(m).filter((c) => !/gratis/i.test(c.n)).slice(0, 1).map((c) => `<span class="tv ${c.b}">${esc(shortCh(c.n))}</span>`).join('');
+    const tv = tvIcons(m);
     let mid;
     if (live) mid = midHtml(m, true);
     else mid = `<div class="kick">${F.time.format(new Date(m.d))}</div><span class="hdate">${cap(F.dm.format(keyDate(m._day)).replace('.', ''))} · ${F.wd.format(keyDate(m._day)).replace('.', '')}</span><span class="countdown" data-cd="${m.d}">${countdown(m.d)}</span>`;
@@ -504,11 +543,14 @@
     const t = T[m.h] || {}, a = T[m.a] || {}, comp = COMPS[m.c];
     const tv = tvList(m);
     const isShown = shown(m);
-    const chs = tv.length ? tv.map((c) => {
-      const ini = c.b === 'movistar' ? 'M+' : c.b === 'dazn' ? 'DAZN' : c.b === 'rtve' ? 'TVE' : c.b === 'orange' ? 'OR' : c.b === 'stream' ? '▶' : 'TV';
-      const free = /gratis/i.test(c.n);
-      return `<div class="ch ${free ? 'free' : c.b}"><span class="ch-ico">${ini}</span><div><b>${esc(c.n)}</b>${c.dl ? `<small>Dial ${esc(c.dl)}</small>` : free ? '<small>Con registro gratuito en la app de DAZN</small>' : ''}</div></div>`;
-    }).join('') : `<div class="ch"><span class="ch-ico">?</span><div><b>Canal por confirmar</b><small>Se actualiza automáticamente</small></div></div>`;
+    const BRAND_NAME = { movistar: 'Movistar Plus+', dazn: 'DAZN', rtve: 'RTVE', orange: 'Orange TV', stream: 'Streaming', ott: 'Plataforma' };
+    const chs = tv.length ? `<div class="chs-grid">${tv.map((c) => {
+      const x = chInfo(c);
+      const full = c.n.replace(/ · .*/, '').replace(/\s*\(gratis\)/i, '').replace(/^Movistar\+$/, 'Movistar Plus+');
+      const brand = x.free ? 'DAZN · gratis' : full !== x.sub ? full : BRAND_NAME[x.b] || 'TV';
+      const dial = x.dl ? x.dl.split(' · ').map((d) => `<small>${esc(d)}</small>`).join('') : x.free ? '<small>Con registro en la app</small>' : x.region ? `<small>${esc(x.region)}</small>` : '';
+      return `<div class="chq${x.free ? ' free' : ''}" title="${esc(c.n)}">${chIco(x)}<b>${esc(x.sub || c.n)}</b><span class="chq-br">${esc(brand)}</span>${dial}</div>`;
+    }).join('')}</div>` : `<div class="ch"><span class="ch-ico">?</span><div><b>Canal por confirmar</b><small>Se actualiza automáticamente</small></div></div>`;
     $('#sheetBody').innerHTML = `
       <div class="sd-top">${compLogo(comp)}<span id="sheetTitle">${esc(comp.name)} · ${esc(m.rl)}</span></div>
       <div class="sd-hero" style="--h:#${t.c};--a:#${a.c}">
