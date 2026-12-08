@@ -780,3 +780,7 @@ html.theme-fade *, html.theme-fade *::before { transition: background-color .45s
 [data-theme="light"] .theme-btn { background: #fff; }
 [data-theme="light"] .brand img { box-shadow: 0 2px 8px rgba(20, 24, 12, .15); }
 [data-theme="light"] .st.warn { background: rgba(224, 138, 0, .1); border-color: rgba(224, 138, 0, .3); }
+
+/* icono de cabecera: borde fino para que el cuadro se distinga en modo oscuro */
+.brand img { border-radius: 8px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .1); }
+[data-theme="light"] .brand img { box-shadow: 0 2px 8px rgba(20, 24, 12, .15); }
