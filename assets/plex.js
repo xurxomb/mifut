@@ -161,6 +161,37 @@
     } catch (e) { if (e.status === 404) return { state: 'gone' }; throw e; }
   }
 
+  // Conflicto solo por los márgenes de seguridad: los programas no se pisan, pero los minutos extra sí.
+  // Devuelve un plan para recortar los márgenes justo lo necesario, o null si el choque es real.
+  async function marginFix(key) {
+    const sub = async (k) => (await api(`/media/subscriptions/${k}?includeGrabs=1`)).MediaContainer?.MediaSubscription?.[0];
+    const prefs = (s) => Object.fromEntries((s.Setting || []).map((x) => [x.id, Number(x.value) || 0]));
+    const mine = await sub(key); const g = mine?.MediaGrabOperation?.[0];
+    if (!g || g.status !== 'error') return null;
+    const conf = g.Conflicts?.MediaGrabOperation || [];
+    if (conf.length !== 1 || !conf[0].mediaSubscriptionID) return null;
+    const other = await sub(conf[0].mediaSubscriptionID); const og = other?.MediaGrabOperation?.[0];
+    if (!og) return null;
+    const info = (s, gr) => { const md = gr.Metadata || {}; const me = md.Media?.[0] || {}; return { key: s.key, b: me.beginsAt, e: me.endsAt, p: prefs(s), title: md.grandparentTitle || md.title || '' }; };
+    const A = info(mine, g), B = info(other, og);
+    const [first, second] = A.b <= B.b ? [A, B] : [B, A];
+    const gap = Math.floor((second.b - first.e) / 60);
+    if (gap < 0) return null; // los partidos se solapan de verdad
+    const s2 = Math.min(second.p.startOffsetMinutes || 0, gap), e1 = Math.max(0, gap - s2);
+    const changes = [];
+    if (e1 !== (first.p.endOffsetMinutes || 0)) changes.push({ key: first.key, endOffsetMinutes: e1 });
+    if (s2 !== (second.p.startOffsetMinutes || 0)) changes.push({ key: second.key, startOffsetMinutes: s2 });
+    if (!changes.length) return null;
+    return { mineFirst: first === A, first, second, lostExtra: (first.p.endOffsetMinutes || 0) >= 45, firstEnd: first.e + e1 * 60, secondStart: second.b - s2 * 60, changes };
+  }
+  async function applyFix(plan) {
+    for (const c of plan.changes) {
+      const p = new URLSearchParams();
+      for (const [k, v] of Object.entries(c)) if (k !== 'key') p.set(`prefs[${k}]`, v);
+      await api(`/media/subscriptions/${c.key}?${p}`, { method: 'PUT' });
+    }
+  }
+
   // grabaciones hechas desde MiFU: { idPartido: {key, ch, ...} }
   // todas las grabaciones programadas en Plex (hechas desde MiFU, el Apple TV o donde sea)
   async function scheduled() {
@@ -178,5 +209,5 @@
   const recs = () => get('recs') || {};
   const saveRec = (id, v) => { const r = recs(); if (v) r[id] = v; else delete r[id]; set('recs', r); };
 
-  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, scheduled, sameMatch, recs, saveRec };
+  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, marginFix, applyFix, scheduled, sameMatch, recs, saveRec };
 })();

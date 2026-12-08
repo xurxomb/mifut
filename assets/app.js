@@ -584,7 +584,7 @@
   }
 
   // ---------- Plex: grabar el partido ----------
-  let plexCands = [];
+  let plexCands = [], plexPlan = null;
   const hm = (t) => F.time.format(new Date(t * 1000));
   const teamNames = (id) => { const x = T[id] || {}; return [x.n, x.s].filter(Boolean); };
   // ¿Puede haber prórroga? Eliminatorias de Champions, Copa y Supercopa, salvo los partidos de ida
@@ -605,6 +605,16 @@
       if (st && (st.state === 'gone' || st.state === 'none')) { P.saveRec(m.id, null); return plexRender(m, 'La grabación ya no existe en Plex.'); }
       if (st && st.state === 'error') {
         const con = st.conflicts?.length ? ` con «${esc(st.conflicts[0])}»` : '';
+        plexPlan = await P.marginFix(rec.key).catch(() => null);
+        if (sheetId !== m.id) return;
+        if (plexPlan) {
+          const x = plexPlan, o = x.mineFirst ? x.second : x.first;
+          const what = x.mineFirst
+            ? `Esta grabación terminará a las ${hm(x.firstEnd)} y la otra empezará a las ${hm(x.secondStart)}.`
+            : `La otra grabación terminará a las ${hm(x.firstEnd)} y esta empezará a las ${hm(x.secondStart)}.`;
+          box.innerHTML = `<div class="plex-ok plex-bad"><b>⚠ Choca solo por los márgenes</b><span>Los partidos no se pisan, pero los minutos extra de antes y después sí, con «${esc(o.title)}» (${hm(o.b)}–${hm(o.e)}). Puedo recortarlos para que se graben los dos.</span><small>${what}${x.lostExtra ? ' Se pierde el margen por prórroga del primero.' : ''}</small></div>${plexBtn('fix', 'Ajustar márgenes y grabar los dos')}${plexBtn('cancel', 'Cancelar esta grabación', 'ghost')}`;
+          return;
+        }
         box.innerHTML = `<div class="plex-ok plex-bad"><b>⚠ No se grabará</b><span>Coincide a la misma hora${con}. Solo hay 1 sintonizador: cancela una de las dos.</span><small>Canal ${rec.ch} · ${hm(rec.begins)}–${hm(rec.ends)}</small></div>${plexBtn('cancel', 'Cancelar esta grabación', 'ghost')}`;
         return;
       }
@@ -623,6 +633,13 @@
       if (act === 'logout') { P.logout(); toast('Plex desconectado'); const ids = [...REC.keys()]; REC.clear(); patch(ids); renderHero(); return plexRender(m); }
       if (act === 'cancel') {
         busy('Cancelando…'); await P.cancel(P.recs()[m.id].key); P.saveRec(m.id, null); toast('Grabación cancelada'); REC.delete(m.id); patch([m.id]); renderHero(); return plexRender(m);
+      }
+      if (act === 'fix' && plexPlan) {
+        busy('Ajustando los márgenes…');
+        await P.applyFix(plexPlan); plexPlan = null;
+        await new Promise((r) => setTimeout(r, 2500)); // Plex tarda un momento en recalcular
+        toast('Márgenes ajustados'); plexSync();
+        return plexRender(m);
       }
       if (act === 'find') {
         busy('Buscando el partido en la guía de Plex…');
