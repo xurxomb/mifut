@@ -862,19 +862,14 @@ html.theme-fade *, html.theme-fade *::before { transition: background-color .45s
 .hmid .rec-dot { width: 10px; height: 10px; }
 @keyframes recpulse { 50% { opacity: .35; } }
 
-/* ---------- arrastrar para recargar: una línea fina bajo la cabecera ---------- */
-.ptr {
-  --p: 0; position: fixed; left: 0; right: 0; top: var(--top); z-index: 90; height: 2px; pointer-events: none;
-  opacity: 0; overflow: hidden; transition: opacity .2s;
-}
-.ptr::before {
-  content: ""; position: absolute; inset: 0; border-radius: 2px; background: var(--muted);
-  transform: scaleX(var(--p)); transform-origin: center; opacity: .55;
-}
-.ptr.armed::before { background: var(--accent); opacity: 1; }
-.ptr.spin::before { transform: none; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: ptrslide .9s linear infinite; }
-@keyframes ptrslide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
-@media (min-width: 1024px) { .ptr { top: 0; } }
+/* ---------- arrastrar para recargar: líquido que gotea desde la cabecera ---------- */
+.ptr { position: fixed; left: 0; right: 0; top: calc(var(--top) - 1px); z-index: 90; height: 170px; pointer-events: none; opacity: 0; }
+.ptr svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ptr .liq { fill: var(--accent); opacity: .92; filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--accent) 35%, transparent)); }
+.ptr .bub circle { fill: var(--bg); opacity: .55; }
+.content { transition: opacity .3s; }
+body.ptr-loading .content { opacity: .45; }
+@media (min-width: 1024px) { .ptr { display: none; } }
 
 /* ---------- vista estadísticas ---------- */
 .seg { grid-template-columns: repeat(3, 1fr); }
@@ -918,3 +913,4 @@ body[data-view="stats"] #stripbar { display: none; }
 .stats-hide { display: flex; justify-content: center; padding: 18px 0 4px; }
 .seg button { min-width: 0; white-space: nowrap; overflow: hidden; }
 @media (min-width: 1024px) { .seg button svg { display: none; } .seg button { font-size: 13px; } }
+.ptr .drop { fill: var(--accent); opacity: .92; }
