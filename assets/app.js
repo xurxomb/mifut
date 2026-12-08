@@ -620,7 +620,12 @@
         busy('Buscando el partido en la guía de Plex…');
         plexCands = await P.find(m, { h: teamNames(m.h), a: teamNames(m.a) });
         if (sheetId !== m.id) return;
-        if (!plexCands.length) return plexRender(m, 'No encuentro este partido en la guía de Plex. La guía cubre unos 7 días: si falta más, inténtalo más adelante.');
+        if (!plexCands.length) {
+          const days = (Date.parse(m.d) - Date.now()) / 864e5;
+          return plexRender(m, days > 1.5
+            ? `Este partido aún no aparece en la guía de Plex. Movistar y DAZN suelen publicar los partidos en sus canales entre 1 y 3 días antes: vuelve a intentarlo ${days > 4 ? 'más cerca de la fecha' : 'mañana'}.`
+            : 'No encuentro este partido en la guía de Plex. Puede que el canal que lo emite no esté en tu lista de canales.');
+        }
         if (plexCands.length === 1) return plexAction('pick:0');
         box.innerHTML = `<p class="plex-tx">Se emite en varios canales. ¿Cuál grabo?</p>` + plexCands.slice(0, 4).map((c, i) =>
           `<button class="plex-opt" data-plex="pick:${i}"><b>Canal ${c.ch}</b><span>${esc(c.title)}</span><small>${hm(c.begins)}–${hm(c.ends)}</small></button>`).join('');
