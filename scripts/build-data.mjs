@@ -25,6 +25,7 @@ const COMPS = [
   { id: 'laliga', espn: 'esp.1', name: 'LaLiga', short: 'LaLiga', fetv: 'la-liga', fetvLabel: /la ?liga ea|^la ?liga$/i },
   { id: 'ucl', espn: 'uefa.champions', name: 'Champions League', short: 'Champions', fetv: 'liga-campeones', fetvLabel: /champions|campeones/i },
   { id: 'copa', espn: 'esp.copa_del_rey', name: 'Copa del Rey', short: 'Copa', fetv: 'copa-del-rey', fetvLabel: /copa del rey/i },
+  { id: 'super', espn: 'esp.super_cup', name: 'Supercopa de España', short: 'Supercopa', fetv: 'supercopa-espana', fetvLabel: /supercopa de espa/i },
 ];
 
 const log = (...a) => console.log('·', ...a);

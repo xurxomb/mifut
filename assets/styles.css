@@ -23,6 +23,8 @@
   --laliga: #ff5a4f;
   --ucl: #5b8cff;
   --copa: #f5b83d;
+  --super: #2dd4bf;
+  --fav: #ffd166;
   --radius: 20px;
   --radius-sm: 14px;
   --ease: cubic-bezier(.2, .8, .2, 1);
@@ -137,6 +139,8 @@ a { color: inherit; }
 .comp .c-logo img { width: 20px; height: 20px; object-fit: contain; }
 .comp .c-logo.all { background: var(--grad); }
 .comp .c-logo.all svg { width: 15px; height: 15px; color: #fff; }
+.comp .c-logo.fav { background: rgba(255, 209, 102, .16); }
+.comp .c-logo.fav svg { width: 16px; height: 16px; color: var(--fav); fill: var(--fav); stroke-width: 1.4; }
 .comp .c-count { display: none; font: 600 12px var(--mono); color: var(--dim); }
 .comp:hover { color: var(--text); border-color: var(--line-2); }
 .comp[aria-checked="true"] {
@@ -286,6 +290,15 @@ a { color: inherit; }
   .crest, .crest img { width: 32px; height: 32px; }
   .mid { align-self: center; }
 }
+
+/* mis equipos */
+.is-fav { color: var(--fav); }
+.is-fav::after { content: ' ★'; font-size: .8em; }
+.match.fav { background: linear-gradient(90deg, rgba(255, 209, 102, .06), transparent 45%, transparent 55%, rgba(255, 209, 102, .06)); }
+.match.fav.is-live { background: linear-gradient(90deg, rgba(255, 59, 92, .09), rgba(255, 209, 102, .05) 50%, rgba(255, 59, 92, .09)); }
+.hcard.fav:not(.is-live) { border-color: rgba(255, 209, 102, .28); }
+.hdate { font-size: 12px; color: var(--muted); font-weight: 600; margin-top: -4px; }
+.day.has-fav::before { content: '★'; position: absolute; top: 3px; right: 5px; font-size: 9px; color: var(--fav); }
 
 /* status pills */
 .st { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; font: 700 11px var(--mono); letter-spacing: .03em; white-space: nowrap; }
@@ -448,3 +461,4 @@ html[data-dir="0"] { --dir: 0; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .aurora { animation: none; }
 }
+.hteam .is-fav::after { content: none; }

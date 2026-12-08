@@ -41,7 +41,11 @@
     if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(fn);
     else fn();
   };
-  const COMP_COLOR = { laliga: 'var(--laliga)', ucl: 'var(--ucl)', copa: 'var(--copa)' };
+  const COMP_COLOR = { laliga: 'var(--laliga)', ucl: 'var(--ucl)', copa: 'var(--copa)', super: 'var(--super)', fav: 'var(--fav)' };
+  // Mis equipos (por orden de preferencia): ids de ESPN
+  const FAV = ['90', '83']; // Deportivo de La Coruña, FC Barcelona
+  const favRank = (m) => { const r = Math.min(...[m.h, m.a].map((id) => { const i = FAV.indexOf(id); return i < 0 ? 99 : i; })); return r; };
+  const isFav = (m) => favRank(m) < 99;
 
   // ---------- state ----------
   const S = {
@@ -122,7 +126,8 @@
   function teamName(id) {
     const t = T[id] || {};
     const full = esc(t.n || '—'), short = esc(t.s || t.n || '—');
-    return full === short ? full : `<span class="full">${full}</span><span class="short">${short}</span>`;
+    const txt = full === short ? full : `<span class="full">${full}</span><span class="short">${short}</span>`;
+    return FAV.includes(id) ? `<span class="is-fav">${txt}</span>` : txt;
   }
   const BRAND_ORDER = { movistar: 0, dazn: 1, rtve: 2, other: 3, ott: 4, orange: 5, stream: 6 };
   function tvList(m) {
@@ -146,7 +151,7 @@
 
   function matchRow(m, i) {
     const ph = phase(m);
-    const cls = ['match', isLive(m) && ph !== 'ht' ? 'is-live' : '', ph === 'ht' ? 'is-ht' : '', m.pen ? 'has-pen' : ''].join(' ');
+    const cls = ['match', isLive(m) && ph !== 'ht' ? 'is-live' : '', ph === 'ht' ? 'is-ht' : '', m.pen ? 'has-pen' : '', isFav(m) ? 'fav' : ''].join(' ');
     return `<article class="${cls}" data-id="${m.id}" style="--i:${i}" tabindex="0">
       <div class="team home"><span class="tn">${teamName(m.h)}</span>${crest(m.h)}</div>
       <div class="mid">${midHtml(m)}</div>
@@ -156,13 +161,13 @@
   }
 
   // ---------- data access ----------
-  const filtered = (comp = S.view === 'dates' ? S.comp : S.rcomp) => (comp === 'all' ? M : M.filter((m) => m.c === comp));
+  const filtered = (comp = S.view === 'dates' ? S.comp : S.rcomp) => (comp === 'all' ? M : comp === 'fav' ? M.filter(isFav) : M.filter((m) => m.c === comp));
   function daysWith(list) {
     const map = new Map();
     for (const m of list) {
       const k = m._day;
       if (!map.has(k)) map.set(k, { k, comps: new Set(), live: false, n: 0 });
-      const e = map.get(k); e.comps.add(m.c); e.n++; if (isLive(m)) e.live = true;
+      const e = map.get(k); e.comps.add(m.c); e.n++; if (isLive(m)) e.live = true; if (isFav(m)) e.fav = true;
     }
     return [...map.values()].sort((a, b) => a.k.localeCompare(b.k));
   }
@@ -205,14 +210,16 @@
   }
   function renderComps() {
     const cur = S.view === 'dates' ? S.comp : S.rcomp;
-    const items = [{ id: 'all', short: 'Todas' }, ...DATA.comps];
-    const upcoming = (id) => M.filter((m) => (id === 'all' || m.c === id) && (isLive(m) || (phase(m) === 'pre' && m._day === todayKey()))).length;
+    const items = [{ id: 'all', short: 'Todas' }, { id: 'fav', short: 'Mis equipos' }, ...DATA.comps];
+    const upcoming = (id) => M.filter((m) => (id === 'all' || m.c === id || (id === 'fav' && isFav(m))) && (isLive(m) || (phase(m) === 'pre' && m._day === todayKey()))).length;
     $('#comps').innerHTML = items.map((c) => {
-      const logo = c.id === 'all'
+      const logo = c.id === 'fav'
+        ? `<span class="c-logo fav"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/></svg></span>`
+        : c.id === 'all'
         ? `<span class="c-logo all"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8l3 2.2-1.2 3.6h-3.6L9 10.2z"/></svg></span>`
         : `<span class="c-logo"><img src="${cdn(c.logo, 64)}" alt=""></span>`;
       const n = upcoming(c.id);
-      return `<button class="comp" role="radio" data-comp="${c.id}" style="--c:${COMP_COLOR[c.id] || 'var(--accent)'}" aria-checked="${c.id === cur}" ${S.view === 'rounds' && c.id === 'all' ? 'hidden' : ''}>
+      return `<button class="comp" role="radio" data-comp="${c.id}" style="--c:${COMP_COLOR[c.id] || 'var(--accent)'}" aria-checked="${c.id === cur}" ${S.view === 'rounds' && (c.id === 'all' || c.id === 'fav') ? 'hidden' : ''}>
         ${logo}<span>${esc(c.short)}</span>${n ? `<span class="c-count" title="Hoy">${n}</span>` : ''}</button>`;
     }).join('');
   }
@@ -229,7 +236,7 @@
         const sep = mon !== lastMonth ? `<span class="month-sep">${F.mshort.format(date).replace('.', '')}</span>` : '';
         lastMonth = mon;
         const dots = [...d.comps].map((c) => `<i style="--c:${COMP_COLOR[c]}"></i>`).join('');
-        return `${sep}<button class="day ${d.k === t ? 'today' : ''} ${d.k < t ? 'past' : ''} ${d.live ? 'has-live' : ''}" role="option" data-day="${d.k}" aria-selected="${d.k === S.day}" aria-label="${F.long.format(date)}">
+        return `${sep}<button class="day ${d.k === t ? 'today' : ''} ${d.k < t ? 'past' : ''} ${d.live ? 'has-live' : ''} ${d.fav && S.comp !== 'fav' ? 'has-fav' : ''}" role="option" data-day="${d.k}" aria-selected="${d.k === S.day}" aria-label="${F.long.format(date)}">
           <span class="wd">${d.k === t ? 'hoy' : F.wd.format(date).replace('.', '')}</span><span class="dn">${date.getUTCDate()}</span><span class="dots">${dots}</span></button>`;
       }).join('');
     } else {
@@ -259,13 +266,13 @@
     const tv = tvList(m).filter((c) => !/gratis/i.test(c.n)).slice(0, 1).map((c) => `<span class="tv ${c.b}">${esc(shortCh(c.n))}</span>`).join('');
     let mid;
     if (live) mid = midHtml(m, true);
-    else mid = `<div class="kick">${F.time.format(new Date(m.d))}</div><span class="countdown" data-cd="${m.d}">${countdown(m.d)}</span>`;
-    return `<article class="hcard ${live ? 'is-live' : ''}" data-id="${m.id}" style="--h:#${t.c};--a:#${a.c};--i:${i}">
+    else mid = `<div class="kick">${F.time.format(new Date(m.d))}</div><span class="hdate">${cap(F.dm.format(keyDate(m._day)).replace('.', ''))} · ${F.wd.format(keyDate(m._day)).replace('.', '')}</span><span class="countdown" data-cd="${m.d}">${countdown(m.d)}</span>`;
+    return `<article class="hcard ${live ? 'is-live' : ''} ${isFav(m) ? 'fav' : ''}" data-id="${m.id}" style="--h:#${t.c};--a:#${a.c};--i:${i}">
       <div class="hcard-top"><img src="${cdn(comp.logo, 40)}" alt=""><span>${esc(comp.short)} · ${esc(m.rl)}</span><span class="tv-mini">${tv}</span></div>
       <div class="hcard-body">
-        <div class="hteam">${crest(m.h, 120)}<span>${esc(t.s || t.n)}</span></div>
+        <div class="hteam">${crest(m.h, 120)}<span class="${FAV.includes(m.h) ? 'is-fav' : ''}">${esc(t.s || t.n)}</span></div>
         <div class="hmid mid">${mid}</div>
-        <div class="hteam">${crest(m.a, 120)}<span>${esc(a.s || a.n)}</span></div>
+        <div class="hteam">${crest(m.a, 120)}<span class="${FAV.includes(m.a) ? 'is-fav' : ''}">${esc(a.s || a.n)}</span></div>
       </div>
     </article>`;
   }
@@ -279,16 +286,19 @@
   }
   let heroSig = '';
   function renderHero() {
-    const live = M.filter(isLive).sort((a, b) => a.d.localeCompare(b.d));
+    const live = M.filter(isLive).sort((a, b) => favRank(a) - favRank(b) || a.d.localeCompare(b.d));
     let list = live, title = '';
     if (live.length) {
       title = `<div class="hero-title"><span class="dot"></span>En directo · ${live.length}</div>`;
     } else {
-      const now = Date.now();
-      const pool = filtered(S.view === 'dates' ? S.comp : 'all').filter((m) => phase(m) === 'pre' && Date.parse(m.d) > now - 15 * 60e3);
-      const first = pool.length ? Date.parse(pool[0].d) : 0;
-      list = pool.length && first - now <= 3 * 864e5 ? pool.filter((m) => Date.parse(m.d) === first).slice(0, 6) : [];
-      title = `<div class="hero-title next"><span class="dot"></span>Próximo partido</div>`;
+      // próximo partido de cada uno de mis equipos, por orden de preferencia
+      const now = Date.now(), seen = new Set();
+      list = [];
+      for (const id of FAV) {
+        const m = M.find((x) => (x.h === id || x.a === id) && ['pre', 'delayed'].includes(phase(x)) && Date.parse(x.d) > now - 15 * 60e3);
+        if (m && !seen.has(m.id)) { seen.add(m.id); list.push(m); }
+      }
+      title = `<div class="hero-title next"><span class="dot"></span>Tus equipos · próximos partidos</div>`;
     }
     const sig = (live.length ? 'L' : 'N') + list.map((m) => m.id).join();
     if (sig === heroSig) return;
@@ -315,11 +325,11 @@
       head.innerHTML = `<h1>${rel ? rel + ', ' + F.long.format(date) : cap(F.long.format(date))}</h1>
         <div class="sub"><span>${ms.length} partido${ms.length === 1 ? '' : 's'}</span>${nLive ? `<span class="pill-live">${nLive} en directo</span>` : ''}</div>`;
       if (!ms.length) {
-        list.innerHTML = `<div class="empty"><div class="big">🗓️</div><b>Sin partidos este día</b>Prueba con otra fecha u otra competición.<br><button data-goto="today">Ir al próximo día con partidos</button></div>`;
+        list.innerHTML = `<div class="empty"><div class="big">🗓️</div><b>Sin partidos este día</b>${S.comp === 'fav' ? 'Ni el Depor ni el Barça juegan hoy.' : 'Prueba con otra fecha u otra competición.'}<br><button data-goto="today">Ir al próximo día con partidos</button></div>`;
         return;
       }
       let html = '', idx = 0;
-      for (const c of ['laliga', 'ucl', 'copa']) {
+      for (const c of DATA.comps.map((x) => x.id)) {
         const g = ms.filter((m) => m.c === c);
         if (!g.length) continue;
         const labels = [...new Set(g.map((m) => m.rl))].join(' · ');
@@ -513,7 +523,7 @@
       const days = daysWith(filtered()).map((d) => d.k);
       if (!days.includes(S.day)) S.day = defaultDay(filtered());
     } else {
-      if (c === S.rcomp || c === 'all') return;
+      if (c === S.rcomp || c === 'all' || c === 'fav') return;
       S.rcomp = c; store.set('rcomp', c);
       if (!S.round[c]) S.round[c] = currentRound(roundsOf(c));
     }
@@ -690,7 +700,7 @@
       $('#list').innerHTML = `<div class="empty"><div class="big">📡</div><b>No hay conexión con los datos</b>${esc(e.message)}<br><button onclick="location.reload()">Reintentar</button></div>`;
       return;
     }
-    if (!COMPS[S.comp] && S.comp !== 'all') S.comp = 'all';
+    if (!COMPS[S.comp] && S.comp !== 'all' && S.comp !== 'fav') S.comp = 'all';
     if (!COMPS[S.rcomp]) S.rcomp = 'laliga';
     S.day = defaultDay(filtered(S.comp));
     for (const c of Object.keys(COMPS)) S.round[c] = currentRound(roundsOf(c));
