@@ -1,0 +1,57 @@
+name: Actualizar datos y publicar
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Cada 15 min (GitHub puede retrasarlo unos minutos en horas punta)
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Generar data/matches.json (ESPN + jornadas + canales TV)
+        run: node scripts/build-data.mjs
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+
+      - name: Preparar sitio
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest assets data _site/
+          rm -f _site/data/_test.json
+          touch _site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

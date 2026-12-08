@@ -1,0 +1,704 @@
+/* ==========================================================
+   MiFUT · app
+   ========================================================== */
+(() => {
+  'use strict';
+
+  // ---------- utils ----------
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const TZ = 'Europe/Madrid';
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const store = {
+    get: (k, d) => { try { return JSON.parse(localStorage.getItem('mifut.' + k)) ?? d; } catch { return d; } },
+    set: (k, v) => { try { localStorage.setItem('mifut.' + k, JSON.stringify(v)); } catch { /* */ } },
+  };
+  const F = {
+    time: new Intl.DateTimeFormat('es-ES', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }),
+    key: new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }),
+    wd: new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', weekday: 'short' }),
+    long: new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }),
+    dm: new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', day: 'numeric', month: 'short' }),
+    month: new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', month: 'long', year: 'numeric' }),
+    mshort: new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', month: 'short' }),
+    full: new Intl.DateTimeFormat('es-ES', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }),
+  };
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const dayKey = (d) => F.key.format(d instanceof Date ? d : new Date(d));
+  const keyDate = (k) => new Date(k + 'T12:00:00Z');
+  const todayKey = () => dayKey(new Date());
+  const addDays = (k, n) => { const d = keyDate(k); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const cdn = (p, s = 80) => (p ? `https://a.espncdn.com/combiner/i?img=${p}&w=${s}&h=${s}&scale=crop&cquality=80` : '');
+  const relTime = (iso) => {
+    const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+    if (m < 1) return 'ahora mismo';
+    if (m < 60) return `hace ${m} min`;
+    const h = Math.round(m / 60);
+    return h < 24 ? `hace ${h} h` : `hace ${Math.round(h / 24)} d`;
+  };
+  const vt = (fn, dir = 1) => {
+    document.documentElement.dataset.dir = String(dir);
+    if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(fn);
+    else fn();
+  };
+  const COMP_COLOR = { laliga: 'var(--laliga)', ucl: 'var(--ucl)', copa: 'var(--copa)' };
+
+  // ---------- state ----------
+  const S = {
+    view: store.get('view', 'dates'),
+    comp: store.get('comp', 'all'),
+    rcomp: store.get('rcomp', 'laliga'),
+    day: null,
+    round: {},
+    reveal: false,
+    peek: new Set(),
+    calMonth: null,
+  };
+  let DATA = null, T = {}, M = [], BY = new Map(), COMPS = {};
+
+  // ---------- status ----------
+  function phase(m) {
+    const sn = m.sn || '';
+    if (m.st === 'in') {
+      if (sn === 'HALFTIME') return 'ht';
+      if (/SHOOTOUT/.test(sn)) return 'pens';
+      if (/END_OF_REGULATION|END_OF_EXTRATIME|END_OF_PERIOD|HALFTIME_ET|END_EXTRA/.test(sn)) return 'break';
+      return 'live';
+    }
+    if (/POSTPONED/.test(sn)) return 'postponed';
+    if (/CANCEL/.test(sn)) return 'canceled';
+    if (/ABANDON|SUSPEND/.test(sn)) return 'susp';
+    if (m.st === 'post') return 'ft';
+    if (/DELAYED/.test(sn)) return 'delayed';
+    return 'pre';
+  }
+  const isLive = (m) => ['live', 'ht', 'break', 'pens'].includes(phase(m));
+  const hasScore = (m) => ['live', 'ht', 'break', 'pens', 'ft', 'susp'].includes(phase(m)) && Array.isArray(m.sc);
+  const shown = (m) => S.reveal !== S.peek.has(m.id);
+
+  function clockTxt(m) {
+    let c = (m.clk || '').trim();
+    if (!c || c === "0'") c = "1'";
+    return c.replace(/\s+/g, '');
+  }
+  function statusPill(m) {
+    switch (phase(m)) {
+      case 'live': return `<span class="st live">${esc(clockTxt(m))}</span>`;
+      case 'ht': return `<span class="st ht">HT</span>`;
+      case 'break': return `<span class="st ht">DESCANSO</span>`;
+      case 'pens': return `<span class="st live">PENALTIS</span>`;
+      case 'ft': return `<span class="st ft">FINAL</span>`;
+      case 'postponed': return `<span class="st warn">APLAZADO</span>`;
+      case 'canceled': return `<span class="st warn">CANCELADO</span>`;
+      case 'susp': return `<span class="st warn">SUSPENDIDO</span>`;
+      case 'delayed': return `<span class="st warn">RETRASADO</span>`;
+      default: return '';
+    }
+  }
+  function scoreBtn(m) {
+    if (!hasScore(m)) return '';
+    if (!shown(m)) {
+      return `<button class="score" data-reveal="${m.id}" aria-label="Ver resultado"><span class="q">?</span><span class="sep">–</span><span class="q">?</span><span class="hint">ver</span></button>`;
+    }
+    const pen = m.pen && (m.pen[0] || m.pen[1]) ? `<span class="pen">pen. ${m.pen[0]}–${m.pen[1]}</span>` : '';
+    return `<button class="score shown" data-reveal="${m.id}" aria-label="Ocultar resultado"><span class="d">${m.sc[0]}</span><span class="sep">–</span><span class="d">${m.sc[1]}</span>${pen}</button>`;
+  }
+  function midHtml(m, big = false) {
+    const ph = phase(m);
+    if (ph === 'pre' || ph === 'delayed' || ph === 'postponed' || ph === 'canceled' || !hasScore(m)) {
+      const t = F.time.format(new Date(m.d));
+      return `<div class="kick">${t}</div>${statusPill(m)}`;
+    }
+    return `${scoreBtn(m)}${statusPill(m)}`;
+  }
+
+  // ---------- pieces ----------
+  function crest(id, size = 80) {
+    const t = T[id] || {};
+    const mono = esc((t.a || '?').slice(0, 3));
+    if (!t.l) return `<span class="crest"><span class="mono" style="--tc:#${t.c || '333'}">${mono}</span></span>`;
+    return `<span class="crest"><img loading="lazy" decoding="async" src="${cdn(t.l, size)}" alt="" onerror="this.outerHTML='<span class=&quot;mono&quot; style=&quot;--tc:#${t.c || '333'}&quot;>${mono}</span>'"></span>`;
+  }
+  function teamName(id) {
+    const t = T[id] || {};
+    const full = esc(t.n || '—'), short = esc(t.s || t.n || '—');
+    return full === short ? full : `<span class="full">${full}</span><span class="short">${short}</span>`;
+  }
+  const BRAND_ORDER = { movistar: 0, dazn: 1, rtve: 2, other: 3, ott: 4, orange: 5, stream: 6 };
+  function tvList(m) {
+    return (m.tv || []).filter((c) => !/HDR/.test(c.n))
+      .map((c, i) => ({ c, i })).sort((a, b) => (BRAND_ORDER[a.c.b] ?? 3) - (BRAND_ORDER[b.c.b] ?? 3) || a.i - b.i).map((x) => x.c);
+  }
+  function tvBadges(m, max = 2) {
+    const ph = phase(m);
+    const tv = tvList(m);
+    if (!tv.length) return ph === 'pre' || isLive(m) ? `<span class="tv tbc">TV por confirmar</span>` : '';
+    const main = tv.filter((c) => !/gratis/i.test(c.n));
+    const free = tv.find((c) => /gratis/i.test(c.n));
+    const pick = (main.length ? main : tv).slice(0, max);
+    let h = pick.map((c) => `<span class="tv ${c.b}">${esc(shortCh(c.n))}</span>`).join('');
+    if (free) h += `<span class="tv free">Gratis en DAZN</span>`;
+    const rest = (main.length ? main : tv).length - pick.length;
+    if (rest > 0) h += `<span class="tv more">+${rest}</span>`;
+    return h;
+  }
+  const shortCh = (n) => n.replace('M+ Liga de Campeones', 'M+ LdC').replace(/ · .*/, '').replace('Movistar Plus+', 'Movistar Plus+');
+
+  function matchRow(m, i) {
+    const ph = phase(m);
+    const cls = ['match', isLive(m) && ph !== 'ht' ? 'is-live' : '', ph === 'ht' ? 'is-ht' : '', m.pen ? 'has-pen' : ''].join(' ');
+    return `<article class="${cls}" data-id="${m.id}" style="--i:${i}" tabindex="0">
+      <div class="team home"><span class="tn">${teamName(m.h)}</span>${crest(m.h)}</div>
+      <div class="mid">${midHtml(m)}</div>
+      <div class="team away">${crest(m.a)}<span class="tn">${teamName(m.a)}</span></div>
+      <div class="meta">${tvBadges(m)}</div>
+    </article>`;
+  }
+
+  // ---------- data access ----------
+  const filtered = (comp = S.view === 'dates' ? S.comp : S.rcomp) => (comp === 'all' ? M : M.filter((m) => m.c === comp));
+  function daysWith(list) {
+    const map = new Map();
+    for (const m of list) {
+      const k = m._day;
+      if (!map.has(k)) map.set(k, { k, comps: new Set(), live: false, n: 0 });
+      const e = map.get(k); e.comps.add(m.c); e.n++; if (isLive(m)) e.live = true;
+    }
+    return [...map.values()].sort((a, b) => a.k.localeCompare(b.k));
+  }
+  function roundsOf(comp) {
+    const map = new Map();
+    for (const m of M) {
+      if (m.c !== comp) continue;
+      if (!map.has(m.rk)) map.set(m.rk, { k: m.rk, l: m.rl, s: m.rs, o: m.ro, ms: [] });
+      map.get(m.rk).ms.push(m);
+    }
+    const arr = [...map.values()].sort((a, b) => a.o - b.o);
+    for (const r of arr) {
+      r.ms.sort((a, b) => a.d.localeCompare(b.d));
+      const ds = r.ms.map((m) => Date.parse(m.d)).sort((a, b) => a - b);
+      r.median = ds[Math.floor(ds.length / 2)];
+      r.first = ds[0]; r.last = ds[ds.length - 1];
+      r.done = r.ms.every((m) => ['ft', 'postponed', 'canceled'].includes(phase(m)));
+      r.live = r.ms.some(isLive);
+    }
+    return arr;
+  }
+  function currentRound(rounds) {
+    const live = rounds.find((r) => r.live);
+    if (live) return live.k;
+    const cut = Date.now() - 36 * 3600e3;
+    const next = rounds.find((r) => r.median >= cut);
+    return (next || rounds[rounds.length - 1] || {}).k;
+  }
+  function defaultDay(list) {
+    const days = daysWith(list).map((d) => d.k);
+    const t = todayKey();
+    if (days.includes(t)) return t;
+    return days.find((d) => d > t) || days[days.length - 1] || t;
+  }
+
+  // ---------- render: controls ----------
+  function renderSeg() {
+    $('.seg').dataset.active = S.view;
+    $$('.seg button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === S.view)));
+  }
+  function renderComps() {
+    const cur = S.view === 'dates' ? S.comp : S.rcomp;
+    const items = [{ id: 'all', short: 'Todas' }, ...DATA.comps];
+    const upcoming = (id) => M.filter((m) => (id === 'all' || m.c === id) && (isLive(m) || (phase(m) === 'pre' && m._day === todayKey()))).length;
+    $('#comps').innerHTML = items.map((c) => {
+      const logo = c.id === 'all'
+        ? `<span class="c-logo all"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8l3 2.2-1.2 3.6h-3.6L9 10.2z"/></svg></span>`
+        : `<span class="c-logo"><img src="${cdn(c.logo, 64)}" alt=""></span>`;
+      const n = upcoming(c.id);
+      return `<button class="comp" role="radio" data-comp="${c.id}" style="--c:${COMP_COLOR[c.id] || 'var(--accent)'}" aria-checked="${c.id === cur}" ${S.view === 'rounds' && c.id === 'all' ? 'hidden' : ''}>
+        ${logo}<span>${esc(c.short)}</span>${n ? `<span class="c-count" title="Hoy">${n}</span>` : ''}</button>`;
+    }).join('');
+  }
+
+  function renderStrip(scroll = 'instant') {
+    const strip = $('#strip');
+    if (S.view === 'dates') {
+      const days = daysWith(filtered());
+      const t = todayKey();
+      let lastMonth = '';
+      strip.innerHTML = days.map((d) => {
+        const date = keyDate(d.k);
+        const mon = d.k.slice(0, 7);
+        const sep = mon !== lastMonth ? `<span class="month-sep">${F.mshort.format(date).replace('.', '')}</span>` : '';
+        lastMonth = mon;
+        const dots = [...d.comps].map((c) => `<i style="--c:${COMP_COLOR[c]}"></i>`).join('');
+        return `${sep}<button class="day ${d.k === t ? 'today' : ''} ${d.k < t ? 'past' : ''} ${d.live ? 'has-live' : ''}" role="option" data-day="${d.k}" aria-selected="${d.k === S.day}" aria-label="${F.long.format(date)}">
+          <span class="wd">${d.k === t ? 'hoy' : F.wd.format(date).replace('.', '')}</span><span class="dn">${date.getUTCDate()}</span><span class="dots">${dots}</span></button>`;
+      }).join('');
+    } else {
+      const rounds = roundsOf(S.rcomp);
+      const cur = currentRound(rounds);
+      strip.innerHTML = rounds.map((r) => `<button class="rnd ${r.done ? 'done' : ''} ${r.k === cur ? 'current' : ''} ${r.live ? 'has-live' : ''}" role="option" data-round="${r.k}" aria-selected="${r.k === S.round[S.rcomp]}" title="${esc(r.l)}">${esc(r.s)}</button>`).join('');
+    }
+    const sel = $('[aria-selected="true"]', strip);
+    if (sel) {
+      const left = sel.offsetLeft - strip.clientWidth / 2 + sel.clientWidth / 2;
+      strip.scrollTo({ left, behavior: scroll });
+    }
+    updateNavBtns();
+  }
+  function updateNavBtns() {
+    const opts = $$('#strip [role="option"]');
+    const i = opts.findIndex((o) => o.getAttribute('aria-selected') === 'true');
+    $('#prevBtn').disabled = i <= 0;
+    $('#nextBtn').disabled = i < 0 || i >= opts.length - 1;
+  }
+
+  // ---------- render: hero ----------
+  function heroCard(m, i) {
+    const t = T[m.h] || {}, a = T[m.a] || {};
+    const comp = COMPS[m.c];
+    const live = isLive(m);
+    const tv = tvList(m).filter((c) => !/gratis/i.test(c.n)).slice(0, 1).map((c) => `<span class="tv ${c.b}">${esc(shortCh(c.n))}</span>`).join('');
+    let mid;
+    if (live) mid = midHtml(m, true);
+    else mid = `<div class="kick">${F.time.format(new Date(m.d))}</div><span class="countdown" data-cd="${m.d}">${countdown(m.d)}</span>`;
+    return `<article class="hcard ${live ? 'is-live' : ''}" data-id="${m.id}" style="--h:#${t.c};--a:#${a.c};--i:${i}">
+      <div class="hcard-top"><img src="${cdn(comp.logo, 40)}" alt=""><span>${esc(comp.short)} · ${esc(m.rl)}</span><span class="tv-mini">${tv}</span></div>
+      <div class="hcard-body">
+        <div class="hteam">${crest(m.h, 120)}<span>${esc(t.s || t.n)}</span></div>
+        <div class="hmid mid">${mid}</div>
+        <div class="hteam">${crest(m.a, 120)}<span>${esc(a.s || a.n)}</span></div>
+      </div>
+    </article>`;
+  }
+  function countdown(iso) {
+    const ms = Date.parse(iso) - Date.now();
+    if (ms <= 0) return 'a punto de empezar';
+    const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+    if (d >= 1) return `en ${d}d ${h}h`;
+    if (h >= 1) return `en ${h}h ${String(mm).padStart(2, '0')}m`;
+    return `en ${mm} min`;
+  }
+  let heroSig = '';
+  function renderHero() {
+    const live = M.filter(isLive).sort((a, b) => a.d.localeCompare(b.d));
+    let list = live, title = '';
+    if (live.length) {
+      title = `<div class="hero-title"><span class="dot"></span>En directo · ${live.length}</div>`;
+    } else {
+      const now = Date.now();
+      const pool = filtered(S.view === 'dates' ? S.comp : 'all').filter((m) => phase(m) === 'pre' && Date.parse(m.d) > now - 15 * 60e3);
+      const first = pool.length ? Date.parse(pool[0].d) : 0;
+      list = pool.length && first - now <= 3 * 864e5 ? pool.filter((m) => Date.parse(m.d) === first).slice(0, 6) : [];
+      title = `<div class="hero-title next"><span class="dot"></span>Próximo partido</div>`;
+    }
+    const sig = (live.length ? 'L' : 'N') + list.map((m) => m.id).join();
+    if (sig === heroSig) return;
+    heroSig = sig;
+    $('#hero').innerHTML = list.length ? `${title}<div class="rail">${list.map(heroCard).join('')}</div>` : '';
+  }
+
+  // ---------- render: head + list ----------
+  function compGroup(c, ms, startIndex, label) {
+    const comp = COMPS[c];
+    return `<section class="group">
+      <div class="group-h" style="--c:${COMP_COLOR[c]}"><span class="g-logo"><img src="${cdn(comp.logo, 48)}" alt=""></span><b>${esc(comp.name)}</b><span>${esc(label || '')}</span><span class="g-line"></span></div>
+      <div class="card">${ms.map((m, i) => matchRow(m, startIndex + i)).join('')}</div>
+    </section>`;
+  }
+  function renderList() {
+    const list = $('#list'), head = $('#head');
+    if (S.view === 'dates') {
+      const ms = filtered().filter((m) => m._day === S.day).sort((a, b) => a.d.localeCompare(b.d));
+      const date = keyDate(S.day);
+      const t = todayKey();
+      const rel = S.day === t ? 'Hoy' : S.day === addDays(t, 1) ? 'Mañana' : S.day === addDays(t, -1) ? 'Ayer' : '';
+      const nLive = ms.filter(isLive).length;
+      head.innerHTML = `<h1>${rel ? rel + ', ' + F.long.format(date) : cap(F.long.format(date))}</h1>
+        <div class="sub"><span>${ms.length} partido${ms.length === 1 ? '' : 's'}</span>${nLive ? `<span class="pill-live">${nLive} en directo</span>` : ''}</div>`;
+      if (!ms.length) {
+        list.innerHTML = `<div class="empty"><div class="big">🗓️</div><b>Sin partidos este día</b>Prueba con otra fecha u otra competición.<br><button data-goto="today">Ir al próximo día con partidos</button></div>`;
+        return;
+      }
+      let html = '', idx = 0;
+      for (const c of ['laliga', 'ucl', 'copa']) {
+        const g = ms.filter((m) => m.c === c);
+        if (!g.length) continue;
+        const labels = [...new Set(g.map((m) => m.rl))].join(' · ');
+        html += compGroup(c, g, idx, labels);
+        idx += g.length;
+      }
+      list.innerHTML = html;
+    } else {
+      const rounds = roundsOf(S.rcomp);
+      const r = rounds.find((x) => x.k === S.round[S.rcomp]) || rounds[0];
+      if (!r) { head.innerHTML = ''; list.innerHTML = `<div class="empty"><div class="big">⏳</div><b>Aún no hay calendario</b>Vuelve más adelante.</div>`; return; }
+      const doneN = r.ms.filter((m) => phase(m) === 'ft').length;
+      const nLive = r.ms.filter(isLive).length;
+      const range = F.dm.format(keyDate(dayKey(r.first))) === F.dm.format(keyDate(dayKey(r.last)))
+        ? F.dm.format(keyDate(dayKey(r.first)))
+        : `${F.dm.format(keyDate(dayKey(r.first)))} – ${F.dm.format(keyDate(dayKey(r.last)))}`;
+      head.innerHTML = `<h1>${esc(r.l)}</h1>
+        <div class="sub"><span>${esc(COMPS[S.rcomp].name)}</span><span>${range.replace(/\./g, '')}</span>
+        <span class="progress" title="${doneN} de ${r.ms.length} jugados"><i style="width:${(doneN / r.ms.length) * 100}%"></i></span><span>${doneN}/${r.ms.length}</span>
+        ${nLive ? `<span class="pill-live">${nLive} en directo</span>` : ''}</div>`;
+      const byDay = new Map();
+      for (const m of r.ms) { if (!byDay.has(m._day)) byDay.set(m._day, []); byDay.get(m._day).push(m); }
+      let html = '', idx = 0;
+      const comp = COMPS[S.rcomp];
+      for (const [k, ms] of byDay) {
+        const d = keyDate(k);
+        const t = todayKey();
+        const rel = k === t ? 'Hoy · ' : k === addDays(t, 1) ? 'Mañana · ' : '';
+        html += `<section class="group">
+          <div class="group-h" style="--c:${COMP_COLOR[S.rcomp]}"><span class="g-logo"><img src="${cdn(comp.logo, 48)}" alt=""></span><b>${rel}${rel ? F.long.format(d) : cap(F.long.format(d))}</b><span class="g-line"></span></div>
+          <div class="card">${ms.map((m, i) => matchRow(m, idx + i)).join('')}</div></section>`;
+        idx += ms.length;
+      }
+      list.innerHTML = html;
+    }
+  }
+
+  // ---------- render: side extra (desktop calendar / round grid) ----------
+  function monthCal(monthKey) {
+    const days = new Map(daysWith(filtered()).map((d) => [d.k, d]));
+    const first = keyDate(monthKey + '-01');
+    const startPad = (first.getUTCDay() + 6) % 7;
+    const dim = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    const t = todayKey();
+    let cells = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((w) => `<span class="wh">${w}</span>`).join('');
+    for (let i = 0; i < startPad; i++) cells += '<span></span>';
+    for (let d = 1; d <= dim; d++) {
+      const k = `${monthKey}-${String(d).padStart(2, '0')}`;
+      const info = days.get(k);
+      const dots = info ? [...info.comps].map((c) => `<i style="--c:${COMP_COLOR[c]}"></i>`).join('') : '';
+      cells += `<button class="mcal-d ${info ? 'has' : ''} ${k === t ? 'today' : ''} ${k === S.day ? 'sel' : ''}" ${info ? `data-day="${k}"` : 'disabled'}>${d}<span class="dots">${dots}</span></button>`;
+    }
+    return `<div class="mcal"><div class="mcal-h"><button class="nav-btn" data-cal="-1" aria-label="Mes anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <b>${cap(F.month.format(first))}</b><button class="nav-btn" data-cal="1" aria-label="Mes siguiente"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+      <div class="mcal-g">${cells}</div></div>`;
+  }
+  function renderSide() {
+    const el = $('#sideExtra');
+    if (S.view === 'dates') {
+      S.calMonth = S.calMonth || S.day.slice(0, 7);
+      el.innerHTML = monthCal(S.calMonth);
+    } else {
+      const rounds = roundsOf(S.rcomp);
+      const cur = currentRound(rounds);
+      const wide = rounds.some((r) => r.s.length > 4);
+      el.innerHTML = `<div class="rgrid-t">${esc(COMPS[S.rcomp].name)} · rondas</div><div class="rgrid ${wide ? 'wide' : ''}">${rounds.map((r) => `<button class="rnd ${r.done ? 'done' : ''} ${r.k === cur ? 'current' : ''} ${r.live ? 'has-live' : ''}" data-round="${r.k}" aria-selected="${r.k === S.round[S.rcomp]}">${esc(r.s)}</button>`).join('')}</div>`;
+    }
+  }
+  function renderFoot() {
+    const html = `<span class="upd"><i></i>Datos ${relTime(DATA.updated)}</span><br>
+      Temporada ${esc(DATA.season)} · Horario de España peninsular<br>
+      Datos: ESPN · TV: futbolenlatv.es · Jornadas: openfootball<br>
+      Atajos: <span class="kbd">R</span> resultados · <span class="kbd">←</span><span class="kbd">→</span> navegar`;
+    $('#footSide').innerHTML = html;
+    $('#footMain').innerHTML = html;
+  }
+
+  function renderAll({ animate = false, dir = 1, scroll = 'instant' } = {}) {
+    renderSeg(); renderComps(); renderStrip(scroll); renderSide(); renderHero(); renderFoot();
+    if (animate) vt(renderList, dir); else renderList();
+  }
+
+  // ---------- patch (live updates without re-animating) ----------
+  function patch(ids) {
+    for (const id of ids) {
+      const m = BY.get(id);
+      $$(`[data-id="${id}"]`).forEach((el) => {
+        if (el.classList.contains('match')) {
+          const ph = phase(m);
+          el.classList.toggle('is-live', isLive(m) && ph !== 'ht');
+          el.classList.toggle('is-ht', ph === 'ht');
+          $('.mid', el).innerHTML = midHtml(m);
+          $('.meta', el).innerHTML = tvBadges(m);
+        } else if (el.classList.contains('hcard')) {
+          if (isLive(m)) $('.hmid', el).innerHTML = midHtml(m, true);
+        }
+      });
+    }
+  }
+  function refreshReveal() {
+    $('#revealBtn').setAttribute('aria-pressed', String(S.reveal));
+    patch(M.filter(hasScore).map((m) => m.id));
+    if (!$('#sheet').hidden && sheetId) openSheet(sheetId, true);
+  }
+
+  // ---------- sheet ----------
+  let sheetId = null, sheetMode = null;
+  function openSheet(id, refresh = false) {
+    const m = BY.get(id); if (!m) return;
+    sheetId = id; sheetMode = 'match';
+    const t = T[m.h] || {}, a = T[m.a] || {}, comp = COMPS[m.c];
+    const tv = tvList(m);
+    const isShown = shown(m);
+    const chs = tv.length ? tv.map((c) => {
+      const ini = c.b === 'movistar' ? 'M+' : c.b === 'dazn' ? 'DAZN' : c.b === 'rtve' ? 'TVE' : c.b === 'orange' ? 'OR' : c.b === 'stream' ? '▶' : 'TV';
+      const free = /gratis/i.test(c.n);
+      return `<div class="ch ${free ? 'free' : c.b}"><span class="ch-ico">${ini}</span><div><b>${esc(c.n)}</b>${c.dl ? `<small>Dial ${esc(c.dl)}</small>` : free ? '<small>Con registro gratuito en la app de DAZN</small>' : ''}</div></div>`;
+    }).join('') : `<div class="ch"><span class="ch-ico">?</span><div><b>Canal por confirmar</b><small>Se actualiza automáticamente</small></div></div>`;
+    $('#sheetBody').innerHTML = `
+      <div class="sd-top"><img src="${cdn(comp.logo, 40)}" alt=""><span id="sheetTitle">${esc(comp.name)} · ${esc(m.rl)}</span></div>
+      <div class="sd-hero" style="--h:#${t.c};--a:#${a.c}">
+        <div class="hteam">${crest(m.h, 160)}<span>${esc(t.n)}</span></div>
+        <div class="hmid mid" data-sheet-mid>${midHtml(m, true)}</div>
+        <div class="hteam">${crest(m.a, 160)}<span>${esc(a.n)}</span></div>
+      </div>
+      <div class="sd-when">${cap(F.full.format(new Date(m.d)))}</div>
+      ${hasScore(m) ? `<div class="sd-reveal"><button data-reveal="${m.id}" class="${isShown ? 'on' : ''}">${isShown ? 'Ocultar resultado' : 'Ver resultado'}</button></div>` : ''}
+      ${isShown && m.note ? `<div class="sd-note">${esc(m.note)}</div>` : ''}
+      <div class="sd-sec"><h3>Dónde verlo en España</h3><div class="chs">${chs}</div></div>
+      <div class="sd-sec"><h3>Información</h3><div class="info">
+        <div><small>Competición</small><b>${esc(comp.name)}</b></div>
+        <div><small>Ronda</small><b>${esc(m.rl)}</b></div>
+        ${m.v ? `<div class="wide"><small>Estadio</small><b>${esc(m.v)}</b></div>` : ''}
+      </div></div>
+      <a class="sd-link" href="https://www.espn.com.mx/futbol/partido/_/juegoId/${m.id}" target="_blank" rel="noopener">Ficha en ESPN<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 17L17 7M9 7h8v8"/></svg></a>`;
+    if (!refresh) showSheet();
+  }
+  function openCalSheet() {
+    sheetMode = 'cal'; sheetId = null;
+    S.calMonth = S.day.slice(0, 7);
+    $('#sheetBody').innerHTML = `<div class="sd-top"><span id="sheetTitle">Elige un día</span></div>${monthCal(S.calMonth)}`;
+    showSheet();
+  }
+  function showSheet() {
+    const sh = $('#sheet');
+    sh.hidden = false; sh.classList.remove('closing');
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => $('.sheet-x').focus({ preventScroll: true }), 50);
+  }
+  function closeSheet() {
+    const sh = $('#sheet');
+    if (sh.hidden) return;
+    sh.classList.add('closing');
+    setTimeout(() => { sh.hidden = true; sh.classList.remove('closing'); document.body.style.overflow = ''; sheetId = null; sheetMode = null; }, 260);
+  }
+
+  // ---------- navigation ----------
+  function setDay(k, dir) {
+    if (!k || k === S.day) return;
+    const d = dir ?? (k > S.day ? 1 : -1);
+    S.day = k; S.calMonth = k.slice(0, 7);
+    renderStrip('smooth'); renderSide();
+    vt(renderList, d);
+  }
+  function setRound(k, dir) {
+    const cur = S.round[S.rcomp];
+    if (!k || k === cur) return;
+    const rounds = roundsOf(S.rcomp);
+    const d = dir ?? (rounds.findIndex((r) => r.k === k) > rounds.findIndex((r) => r.k === cur) ? 1 : -1);
+    S.round[S.rcomp] = k;
+    renderStrip('smooth'); renderSide();
+    vt(renderList, d);
+  }
+  function step(dir) {
+    const opts = $$('#strip [role="option"]');
+    const i = opts.findIndex((o) => o.getAttribute('aria-selected') === 'true');
+    const next = opts[i + dir];
+    if (!next) return;
+    if (S.view === 'dates') setDay(next.dataset.day, dir); else setRound(next.dataset.round, dir);
+  }
+  function setView(v) {
+    if (v === S.view) return;
+    S.view = v; store.set('view', v);
+    if (v === 'rounds' && !S.round[S.rcomp]) S.round[S.rcomp] = currentRound(roundsOf(S.rcomp));
+    renderAll({ animate: true, dir: v === 'rounds' ? 1 : -1 });
+  }
+  function setComp(c) {
+    if (S.view === 'dates') {
+      if (c === S.comp) return;
+      S.comp = c; store.set('comp', c);
+      const days = daysWith(filtered()).map((d) => d.k);
+      if (!days.includes(S.day)) S.day = defaultDay(filtered());
+    } else {
+      if (c === S.rcomp || c === 'all') return;
+      S.rcomp = c; store.set('rcomp', c);
+      if (!S.round[c]) S.round[c] = currentRound(roundsOf(c));
+    }
+    renderAll({ animate: true, dir: 0 });
+  }
+
+  let toastT;
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+
+  // ---------- events ----------
+  function bind() {
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#revealBtn,#prevBtn,#nextBtn,#calBtn');
+      if (!el) return;
+      if (el.id === 'revealBtn') {
+        S.reveal = !S.reveal; S.peek.clear(); refreshReveal();
+        toast(S.reveal ? 'Resultados visibles' : 'Resultados ocultos');
+        return;
+      }
+      if (el.dataset.reveal) {
+        e.stopPropagation();
+        const id = el.dataset.reveal;
+        if (S.peek.has(id)) S.peek.delete(id); else S.peek.add(id);
+        patch([id]);
+        if (!$('#sheet').hidden && sheetId === id) openSheet(id, true);
+        return;
+      }
+      if (el.dataset.close !== undefined) return closeSheet();
+      if (el.dataset.view) return setView(el.dataset.view);
+      if (el.dataset.comp) return setComp(el.dataset.comp);
+      if (el.dataset.cal) {
+        const d = keyDate(S.calMonth + '-01'); d.setUTCMonth(d.getUTCMonth() + Number(el.dataset.cal));
+        S.calMonth = d.toISOString().slice(0, 7);
+        if (sheetMode === 'cal' && !$('#sheet').hidden) $('#sheetBody .mcal').outerHTML = monthCal(S.calMonth); else renderSide();
+        return;
+      }
+      if (el.dataset.day) { const inSheet = !!el.closest('.sheet'); setDay(el.dataset.day); if (inSheet) closeSheet(); return; }
+      if (el.dataset.round) return setRound(el.dataset.round);
+      if (el.dataset.goto) { const k = defaultDay(filtered()); setDay(k); return; }
+      if (el.id === 'prevBtn') return step(-1);
+      if (el.id === 'nextBtn') return step(1);
+      if (el.id === 'calBtn') return openCalSheet();
+      if (el.classList.contains('match') || el.classList.contains('hcard')) return openSheet(el.dataset.id);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.target.closest('input,textarea')) return;
+      if (e.key === 'Escape') return closeSheet();
+      if (!$('#sheet').hidden) return;
+      if (e.key === 'ArrowRight') step(1);
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) $('#revealBtn').click();
+      else if (e.key === 'Enter' && e.target.classList?.contains('match')) openSheet(e.target.dataset.id);
+    });
+    // swipe en la lista para cambiar día / jornada
+    let sx = 0, sy = 0, st = 0;
+    const list = $('#list');
+    list.addEventListener('touchstart', (e) => { const p = e.touches[0]; sx = p.clientX; sy = p.clientY; st = Date.now(); }, { passive: true });
+    list.addEventListener('touchend', (e) => {
+      const p = e.changedTouches[0]; const dx = p.clientX - sx, dy = p.clientY - sy;
+      if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) step(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    // arrastrar hoja hacia abajo para cerrar
+    const panel = $('.sheet-panel');
+    let py = null;
+    panel.addEventListener('touchstart', (e) => { if (panel.scrollTop <= 0) py = e.touches[0].clientY; }, { passive: true });
+    panel.addEventListener('touchmove', (e) => { if (py == null) return; const dy = e.touches[0].clientY - py; if (dy > 0) panel.style.transform = `translateY(${dy}px)`; }, { passive: true });
+    panel.addEventListener('touchend', (e) => {
+      if (py == null) return; const dy = e.changedTouches[0].clientY - py; py = null;
+      panel.style.transition = 'transform .25s var(--ease)';
+      if (dy > 110) { closeSheet(); setTimeout(() => { panel.style.transform = ''; panel.style.transition = ''; }, 300); }
+      else { panel.style.transform = ''; setTimeout(() => { panel.style.transition = ''; }, 260); }
+    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollLive(true); maybeReload(); } });
+  }
+
+  // ---------- data loading & live ----------
+  function ingest(d) {
+    DATA = d; T = d.teams; M = d.matches; BY = new Map(M.map((m) => [m.id, m]));
+    COMPS = Object.fromEntries(d.comps.map((c) => [c.id, c]));
+    for (const m of M) m._day = dayKey(m.d);
+  }
+  async function loadData() {
+    const src = new URLSearchParams(location.search).get('src') || 'data/matches.json';
+    const r = await fetch(`${src}?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('No se pudieron cargar los datos');
+    return r.json();
+  }
+  let lastLoad = Date.now();
+  async function maybeReload() {
+    if (Date.now() - lastLoad < 8 * 60e3) return;
+    try {
+      const d = await loadData();
+      lastLoad = Date.now();
+      if (d.updated === DATA.updated) return;
+      // conserva el estado en vivo más reciente que ya tengamos
+      const prev = BY;
+      ingest(d);
+      for (const m of M) { const p = prev.get(m.id); if (p && p._liveAt && p._liveAt > Date.parse(d.updated)) Object.assign(m, pickLive(p)); }
+      renderAll();
+    } catch { /* ignore */ }
+  }
+  const pickLive = (p) => ({ st: p.st, sn: p.sn, clk: p.clk, sc: p.sc, pen: p.pen, note: p.note, _liveAt: p._liveAt });
+
+  // ESPN en directo desde el navegador (CORS abierto)
+  const etDay = (iso) => new Date(Date.parse(iso) - 5 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  let pollT = null;
+  const NOLIVE = new URLSearchParams(location.search).has('nolive');
+  async function pollLive(force = false) {
+    clearTimeout(pollT);
+    if (NOLIVE) return;
+    const now = Date.now();
+    const targets = M.filter((m) => {
+      const t = Date.parse(m.d);
+      if (isLive(m)) return true;
+      const ph = phase(m);
+      return (ph === 'pre' || ph === 'delayed') && now >= t - 10 * 60e3 && now <= t + 4 * 3600e3;
+    });
+    const recentFt = M.filter((m) => phase(m) === 'ft' && !m.sc && now - Date.parse(m.d) < 6 * 3600e3);
+    const all = [...targets, ...recentFt];
+    if (all.length) {
+      const keys = new Set(all.map((m) => `${COMPS[m.c].espn}|${etDay(m.d)}`));
+      const changed = [];
+      await Promise.all([...keys].map(async (k) => {
+        const [lg, day] = k.split('|');
+        try {
+          const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg}/scoreboard?dates=${day}&lang=es&region=es`, { cache: 'no-store' });
+          const d = await r.json();
+          for (const e of d.events || []) {
+            const m = BY.get(e.id); if (!m) continue;
+            const c = e.competitions[0];
+            const st = c.status || e.status; const ty = st.type || {};
+            const H = c.competitors.find((x) => x.homeAway === 'home'), A = c.competitors.find((x) => x.homeAway === 'away');
+            const upd = { st: ty.state, sn: (ty.name || '').replace('STATUS_', ''), clk: st.displayClock, _liveAt: Date.now() };
+            if (ty.state !== 'pre') {
+              upd.sc = [Number(H.score) || 0, Number(A.score) || 0];
+              if (H.shootoutScore != null || A.shootoutScore != null) upd.pen = [Number(H.shootoutScore) || 0, Number(A.shootoutScore) || 0];
+            }
+            const before = `${m.st}|${m.sn}|${m.clk}|${m.sc}`;
+            Object.assign(m, upd);
+            if (before !== `${m.st}|${m.sn}|${m.clk}|${m.sc}`) changed.push(m.id);
+          }
+        } catch { /* sin red: reintento luego */ }
+      }));
+      if (changed.length) {
+        renderHero();
+        patch(changed);
+        if (sheetId && changed.includes(sheetId)) openSheet(sheetId, true);
+        renderComps(); updateStripLive();
+      }
+    }
+    const anyLive = M.some(isLive) || targets.length;
+    pollT = setTimeout(pollLive, anyLive ? 30e3 : 5 * 60e3);
+    maybeReload();
+  }
+  function updateStripLive() {
+    if (S.view !== 'dates') return;
+    const liveDays = new Set(filtered().filter(isLive).map((m) => m._day));
+    $$('#strip .day').forEach((b) => b.classList.toggle('has-live', liveDays.has(b.dataset.day)));
+  }
+  setInterval(() => {
+    $$('[data-cd]').forEach((el) => { el.textContent = countdown(el.dataset.cd); });
+    if (DATA) { const u = $('.upd'); if (u) renderFoot(); }
+  }, 30e3);
+
+  // ---------- boot ----------
+  async function boot() {
+    $('#list').innerHTML = '<div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div>';
+    try {
+      ingest(await loadData());
+    } catch (e) {
+      $('#list').innerHTML = `<div class="empty"><div class="big">📡</div><b>No hay conexión con los datos</b>${esc(e.message)}<br><button onclick="location.reload()">Reintentar</button></div>`;
+      return;
+    }
+    if (!COMPS[S.comp] && S.comp !== 'all') S.comp = 'all';
+    if (!COMPS[S.rcomp]) S.rcomp = 'laliga';
+    S.day = defaultDay(filtered(S.comp));
+    for (const c of Object.keys(COMPS)) S.round[c] = currentRound(roundsOf(c));
+    bind();
+    const setTop = () => document.documentElement.style.setProperty('--top', ($('.brandbar').offsetHeight || 64) + 'px');
+    setTop(); addEventListener('resize', setTop);
+    renderAll();
+    pollLive();
+  }
+  boot();
+})();

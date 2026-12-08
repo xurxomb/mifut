@@ -1,0 +1,40 @@
+# MiFUT ⚽️
+
+Web app personal con los partidos de **LaLiga**, **Champions League** y **Copa del Rey**: horario de España, **canal de TV** donde se emite y estado **en directo sin spoilers**.
+
+- **Calendario**: tira de días con partidos (y calendario mensual), agrupado por competición.
+- **Jornadas**: J1…J38 de LaLiga (calendario oficial), jornadas de la fase liga de Champions y rondas de Copa (ida/vuelta).
+- **En directo**: muestra el minuto (`67'`), `HT` en el descanso y `FINAL` al acabar. El marcador está **oculto por defecto**.
+- **Resultados**: botón para destapar todos los marcadores (tecla `R`), o toca `? – ?` en un partido para ver solo ese.
+- **Ficha del partido**: canales con número de dial (Movistar / Orange), estadio y ronda.
+- Instalable en el móvil (Compartir → Añadir a pantalla de inicio).
+
+## Cómo funciona
+
+| Qué | De dónde | Cuándo |
+| --- | --- | --- |
+| Calendario, estado y marcador | API pública de ESPN | Cada 15 min (GitHub Actions) + cada 30 s en el navegador mientras hay partidos en juego |
+| Número de jornada de LaLiga | [openfootball](https://github.com/openfootball/football.json) | Cada 15 min |
+| Canales de TV en España | futbolenlatv.es | Cada 15 min (se guardan los ya conocidos) |
+
+`scripts/build-data.mjs` genera `data/matches.json`; la web (`index.html` + `assets/`) es estática, sin dependencias ni compilación.
+
+## Publicar en GitHub Pages
+
+1. Crea un repositorio vacío en GitHub (por ejemplo `mifut`).
+2. Sube el código:
+   ```bash
+   git remote add origin https://github.com/TU_USUARIO/mifut.git
+   git push -u origin main
+   ```
+3. En el repo: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+4. Ve a **Actions → "Actualizar datos y publicar" → Run workflow** (la primera vez). Tu web quedará en `https://TU_USUARIO.github.io/mifut/`.
+
+## Probar en local
+
+```bash
+node scripts/build-data.mjs
+python3 -m http.server 4173
+```
+
+Abre <http://localhost:4173>. Parámetros de prueba: `?nolive` desactiva el refresco en directo y `?src=ruta.json` carga otro fichero de datos.
