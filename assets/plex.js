@@ -122,16 +122,17 @@
   }
 
   // ---------- grabar / cancelar ----------
-  async function record(cand) {
+  async function record(cand, prefs = {}) {
     const t = (await api('/media/subscriptions/template?guid=' + encodeURIComponent(cand.it.guid))).MediaContainer.SubscriptionTemplate[0].MediaSubscription[0];
     const p = new URLSearchParams(t.parameters);
     p.set('type', t.type); p.set('targetLibrarySectionID', t.targetLibrarySectionID);
     for (const st of t.Setting || []) p.set(`prefs[${st.id}]`, st.value);
     p.set('prefs[lineupChannel]', cand.it.Media[0].channelIdentifier); // fija el canal: Plex no puede irse a otro
+    for (const [k, v] of Object.entries(prefs)) p.set(`prefs[${k}]`, v);   // p. ej. más margen final en eliminatorias
     const r = await api('/media/subscriptions?' + p + '&includeGrabs=1', { method: 'POST' });
     const sub = r.MediaContainer?.MediaSubscription?.[0];
     if (!sub) throw new Error('Plex no ha creado la grabación');
-    return { key: sub.key, ch: cand.ch, chName: cand.chName, begins: cand.begins, ends: cand.ends, title: cand.title };
+    return { key: sub.key, ch: cand.ch, chName: cand.chName, begins: cand.begins, ends: cand.ends, title: cand.title, extra: prefs.endOffsetMinutes || 0 };
   }
   async function cancel(key) { await api('/media/subscriptions/' + key, { method: 'DELETE' }); }
   async function exists(key) {

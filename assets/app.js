@@ -579,6 +579,8 @@
   let plexCands = [];
   const hm = (t) => F.time.format(new Date(t * 1000));
   const teamNames = (id) => { const x = T[id] || {}; return [x.n, x.s].filter(Boolean); };
+  // ¿Puede haber prórroga? Eliminatorias de Champions, Copa y Supercopa, salvo los partidos de ida
+  const mayGoExtra = (m) => m.c !== 'laliga' && !/^j\d/.test(m.rk || '') && !/-ida$/.test(m.rk || '');
   const plexBtn = (act, txt, cls = '') => `<button class="plex-btn ${cls}" data-plex="${act}">${txt}</button>`;
   async function plexRender(m, msg = '') {
     const box = $('#plexBox'); if (!box || sheetId !== m.id) return;
@@ -593,7 +595,7 @@
       const ok = await P.exists(rec.key).catch(() => null);
       if (sheetId !== m.id) return;
       if (ok === false) { P.saveRec(m.id, null); return plexRender(m, 'La grabación ya no existe en Plex.'); }
-      box.innerHTML = `<div class="plex-ok"><b>● Grabación programada</b><span>Canal ${rec.ch} · ${esc(rec.title)}</span><small>${hm(rec.begins)}–${hm(rec.ends)} (más los márgenes de Plex)</small></div>${plexBtn('cancel', 'Cancelar grabación', 'ghost')}`;
+      box.innerHTML = `<div class="plex-ok"><b>● Grabación programada</b><span>Canal ${rec.ch} · ${esc(rec.title)}</span><small>${hm(rec.begins)}–${hm(rec.ends)} + márgenes${rec.extra ? ` (${rec.extra} min al final por posible prórroga)` : ''}</small></div>${plexBtn('cancel', 'Cancelar grabación', 'ghost')}`;
       return;
     }
     box.innerHTML = `${msg ? `<p class="plex-tx">${esc(msg)}</p>` : ''}${plexBtn('find', 'Grabar en Plex')}<button class="plex-link" data-plex="logout">Desconectar Plex</button>`;
@@ -621,7 +623,7 @@
       if (act.startsWith('pick:')) {
         const c = plexCands[Number(act.slice(5))]; if (!c) return;
         busy(`Programando en el canal ${c.ch}…`);
-        const rec = await P.record(c);
+        const rec = await P.record(c, mayGoExtra(m) ? { endOffsetMinutes: 45 } : {});
         P.saveRec(m.id, rec); toast(`Grabación programada en el canal ${c.ch}`);
         return plexRender(m);
       }
