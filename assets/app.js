@@ -245,7 +245,7 @@
         const sep = mon !== lastMonth ? `<span class="month-sep">${F.mshort.format(date).replace('.', '')}</span>` : '';
         lastMonth = mon;
         const dots = [...d.comps].map((c) => `<i style="--c:${COMP_COLOR[c]}"></i>`).join('');
-        return `${sep}<button class="day ${d.k === t ? 'today' : ''} ${d.k < t ? 'past' : ''} ${d.live ? 'has-live' : ''} ${d.fav && S.comp !== 'fav' ? 'has-fav' : ''}" role="option" data-day="${d.k}" aria-selected="${d.k === S.day}" aria-label="${F.long.format(date)}">
+        return `${sep}<button class="day ${d.k === t ? 'today' : ''} ${d.k < t ? 'past' : ''} ${d.live ? 'has-live' : ''} ${d.fav && S.comp !== 'fav' ? 'has-fav' : ''}" role="option" data-day="${d.k}" aria-selected="${d.k === S.day}" aria-label="${F.long.format(date)}${d.fav && S.comp !== 'fav' ? ', juegan tus equipos' : ''}"${d.fav && S.comp !== 'fav' ? ' title="Juegan tus equipos"' : ''}>
           <span class="wd">${d.k === t ? 'hoy' : F.wd.format(date).replace('.', '')}</span><span class="dn">${date.getUTCDate()}</span><span class="dots">${dots}</span></button>`;
       }).join('');
     } else {
