@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// MiFUT · generador de datos
+// MiFU · generador de datos
 // ------------------------------------------------------------
 // Junta en un único JSON (data/matches.json):
 //   · Calendario, estado y marcador  → API pública de ESPN (sin clave)

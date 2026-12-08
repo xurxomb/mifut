@@ -1,6 +1,6 @@
 {
-  "name": "MiFUT · Fútbol en la tele",
-  "short_name": "MiFUT",
+  "name": "MiFU · Fútbol en la tele",
+  "short_name": "MiFU",
   "description": "LaLiga, Champions y Copa del Rey: horarios, canales de TV en España y minuto en directo sin spoilers.",
   "start_url": "./",
   "scope": "./",

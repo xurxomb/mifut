@@ -1,4 +1,4 @@
-# MiFUT ⚽️
+# MiFU ⚽️
 
 Web app personal con los partidos de **LaLiga**, **Champions League**, **Copa del Rey** y **Supercopa de España**: horario de España, **canal de TV** donde se emite y estado **en directo sin spoilers**.
 
