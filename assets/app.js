@@ -705,13 +705,15 @@
     const ind = document.createElement('div');
     ind.className = 'ptr';
     ind.setAttribute('aria-hidden', 'true');
-    ind.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
+    ind.innerHTML = '<svg class="ptr-ring" viewBox="0 0 32 32"><circle class="trk" cx="16" cy="16" r="13"/><circle class="arc" cx="16" cy="16" r="13" pathLength="100"/></svg>'
+      + '<svg class="ptr-ico" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
     document.body.appendChild(ind);
     const TRIGGER = 72, MAX = 120;
     let y0 = null, x0 = 0, off = 0, active = false, busy = false;
     const paint = () => {
-      ind.style.transform = `translate(-50%, ${off - 56}px) rotate(${off * 3}deg)`;
-      ind.style.opacity = String(Math.min(off / 40, 1));
+      ind.style.transform = `translate(-50%, ${off * 0.6 - 32}px)`;
+      ind.style.opacity = String(Math.min(off / 36, 1));
+      ind.style.setProperty('--p', String(Math.min(off / TRIGGER, 1)));
       ind.classList.toggle('armed', off >= TRIGGER);
     };
     const reset = () => { off = 0; active = false; ind.classList.add('back'); paint(); setTimeout(() => ind.classList.remove('back'), 300); };
