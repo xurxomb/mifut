@@ -330,6 +330,7 @@ async function previousTv() {
   for (const src of sources) {
     try {
       const d = await src();
+      if (d.stats) PREV_STATS = d.stats;
       for (const m of d.matches || []) if (m.tv && m.tv.length) prev.set(m.id, m.tv);
       if (prev.size) { log('TV previa recuperada:', prev.size); break; }
     } catch { /* siguiente */ }
@@ -376,6 +377,90 @@ async function loadStandings(comp) {
   }
 }
 
+// ---------- Estadísticas de jugadores (top 5 por categoría) ----------
+let PREV_STATS = {};
+const CORE = 'https://sports.core.api.espn.com/v2/sports/soccer/leagues';
+// orden en que se muestran; goles y asistencias salen de la competición entera
+const STAT_CATS = [
+  { id: 'goals', l: 'Goleadores', u: 'goles' },
+  { id: 'assists', l: 'Asistencias', u: 'asist.' },
+  { id: 'accuratePasses', l: 'Pases precisos', u: 'pases' },
+  { id: 'totalShots', l: 'Remates', u: 'remates' },
+  { id: 'shotsOnTarget', l: 'Remates a puerta', u: 'a puerta' },
+  { id: 'saves', l: 'Paradas', u: 'paradas' },
+  { id: 'foulsSuffered', l: 'Faltas recibidas', u: 'faltas' },
+  { id: 'yellowCards', l: 'Tarjetas amarillas', u: 'amarillas' },
+  { id: 'redCards', l: 'Tarjetas rojas', u: 'rojas' },
+];
+const pj = (txt) => { const m = /(?:Partidos|Juegos|J)\s*:\s*(\d+)/i.exec(txt || ''); return m ? Number(m[1]) : null; };
+
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]).catch(() => null); } }));
+  return out;
+}
+
+async function loadStats(comp) {
+  const nameCache = new Map();
+  for (const c of Object.values(PREV_STATS || {})) for (const cat of c.cats || []) for (const r of cat.rows || []) if (r.id) nameCache.set(r.id, { p: r.p, pos: r.pos });
+  const cats = [];
+  // 1) goles y asistencias: toda la competición (incluye eliminatorias)
+  const site = await get(`https://site.api.espn.com/apis/site/v2/sports/soccer/${comp.espn}/statistics?lang=es&region=es`);
+  for (const [name, id] of [['goalsLeaders', 'goals'], ['assistsLeaders', 'assists']]) {
+    const list = ((site.stats || []).find((x) => x.name === name) || {}).leaders || [];
+    const rows = list.filter((x) => x.value > 0).slice(0, 5).map((x) => {
+      const a = x.athlete || {};
+      const t = a.team ? (teams[String(a.team.id)] ? String(a.team.id) : addTeam(a.team)) : null;
+      nameCache.set(String(a.id), { p: a.displayName });
+      return { id: String(a.id), p: a.displayName, t, v: x.value, pj: pj(x.displayValue) };
+    });
+    if (rows.length) cats.push({ id, rows });
+  }
+  // 2) el resto de categorías: solo existen por fase (en Champions, la fase en curso)
+  let phaseName = '';
+  try {
+    const types = (await get(`${CORE}/${comp.espn}/seasons/${SEASON}/types?lang=es&region=es`)).items || [];
+    const tlist = (await pool(types, 4, (t) => get(t.$ref.replace(/^http:/, 'https:')))).filter(Boolean);
+    const nowIso = new Date().toISOString();
+    const cur = tlist.find((t) => t.startDate <= nowIso && nowIso <= t.endDate) || tlist[0];
+    let lead = null, used = null;
+    for (const t of [cur, ...tlist.filter((x) => x !== cur).reverse()]) {
+      if (!t) continue;
+      lead = await get(`${CORE}/${comp.espn}/seasons/${SEASON}/types/${t.id}/leaders?lang=es&region=es`, { tries: 1 }).catch(() => null);
+      if (lead && (lead.categories || []).length) { used = t; break; }
+    }
+    // con una sola fase (LaLiga) vale para toda la temporada; en Champions solo se usa la fase de liga,
+    // que es larga. En la Copa cada ronda va por separado y quedaría engañoso: ahí solo goles y asistencias.
+    const usable = used && (tlist.length === 1 || /fase de liga|league phase/i.test(used.name || ''));
+    if (lead && usable) {
+      if (tlist.length > 1) phaseName = 'Fase de liga';
+      const pending = [];
+      for (const def of STAT_CATS.slice(2)) {
+        const c = (lead.categories || []).find((x) => x.name === def.id);
+        if (!c) continue;
+        const rows = (c.leaders || []).filter((x) => x.value > 0).slice(0, 5).map((x) => {
+          const aid = (/athletes\/(\d+)/.exec(x.athlete && x.athlete.$ref) || [])[1];
+          const tid = (/teams\/(\d+)/.exec(x.team && x.team.$ref) || [])[1] || null;
+          const r = { id: aid, p: '', t: tid && teams[tid] ? tid : null, v: x.value };
+          if (aid) pending.push([r, x.athlete.$ref]);
+          return r;
+        });
+        if (rows.length) cats.push({ id: def.id, phase: !!phaseName, rows });
+      }
+      const need = [...new Set(pending.map(([r]) => r.id).filter((id) => !nameCache.has(id)))];
+      const got = await pool(need, 8, (id) => get(`${CORE}/${comp.espn}/seasons/${SEASON}/athletes/${id}?lang=es&region=es`, { tries: 2 }));
+      need.forEach((id, i) => { if (got[i]) nameCache.set(id, { p: got[i].displayName, pos: got[i].position && got[i].position.abbreviation }); });
+      for (const [r] of pending) r.p = (nameCache.get(r.id) || {}).p || '';
+    }
+  } catch (e) { log('Estadísticas por fase no disponibles', comp.name, e.message); }
+  const order = new Map(STAT_CATS.map((c, i) => [c.id, i]));
+  const out = cats.filter((c) => c.rows.every((r) => r.p)).sort((a, b) => order.get(a.id) - order.get(b.id))
+    .map((c) => { const def = STAT_CATS[order.get(c.id)]; return { ...c, l: def.l, u: def.u }; });
+  if (!out.length) return null;
+  log(comp.name, 'estadísticas:', out.map((c) => c.id).join(', '));
+  return { phase: phaseName, cats: out };
+}
+
 // ---------- main ----------
 async function main() {
   log('Temporada', `${SEASON}/${SEASON + 1}`);
@@ -397,6 +482,12 @@ async function main() {
     delete m.slug;
     if (!m.leg) delete m.leg;
   }
+  const stats = {};
+  for (const comp of COMPS.filter((c) => ['laliga', 'ucl', 'copa'].includes(c.id))) {
+    const st = await loadStats(comp).catch((e) => { log('Estadísticas no disponibles', comp.name, e.message); return null; });
+    if (st) stats[comp.id] = st;
+    else if (PREV_STATS && PREV_STATS[comp.id]) stats[comp.id] = PREV_STATS[comp.id];
+  }
   all.sort((a, b) => a.d.localeCompare(b.d) || a.c.localeCompare(b.c));
   const data = {
     updated: new Date().toISOString(),
@@ -404,6 +495,7 @@ async function main() {
     comps: COMPS.map(({ id, name, short, espn, logo }) => ({ id, name, short, espn, logo })),
     teams,
     standings,
+    stats,
     matches: all,
   };
   await mkdir(dirname(OUT), { recursive: true });

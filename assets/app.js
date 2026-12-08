@@ -65,6 +65,7 @@
     reveal: false,
     peek: new Set(),
     peekTable: new Set(),
+    peekStats: new Set(),
     calMonth: null,
   };
   let DATA = null, T = {}, M = [], BY = new Map(), COMPS = {};
@@ -277,13 +278,14 @@
         ? `<span class="c-logo all"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8l3 2.2-1.2 3.6h-3.6L9 10.2z"/></svg></span>`
         : compLogo(c, 'c-logo');
       const n = upcoming(c.id);
-      return `<button class="comp" role="radio" data-comp="${c.id}" style="--c:${COMP_COLOR[c.id] || 'var(--accent)'}" aria-checked="${c.id === cur}" ${S.view === 'rounds' && (c.id === 'all' || c.id === 'fav') ? 'hidden' : ''}>
+      return `<button class="comp" role="radio" data-comp="${c.id}" style="--c:${COMP_COLOR[c.id] || 'var(--accent)'}" aria-checked="${c.id === cur}" ${(S.view !== 'dates' && (c.id === 'all' || c.id === 'fav')) || (S.view === 'stats' && !hasStats(c.id)) ? 'hidden' : ''}>
         ${logo}<span>${esc(c.short)}</span>${n ? `<span class="c-count" title="Hoy">${n}</span>` : ''}</button>`;
     }).join('');
   }
 
   function renderStrip(scroll = 'instant') {
     const strip = $('#strip');
+    if (S.view === 'stats') { strip.innerHTML = ''; return; }
     if (S.view === 'dates') {
       const days = daysWith(filtered());
       const t = todayKey();
@@ -374,6 +376,7 @@
   }
   function renderList() {
     const list = $('#list'), head = $('#head');
+    if (S.view === 'stats') return renderStats(list, head);
     if (S.view === 'dates') {
       const ms = filtered().filter((m) => m._day === S.day).sort((a, b) => a.d.localeCompare(b.d));
       const date = keyDate(S.day);
@@ -423,6 +426,40 @@
       }
       list.innerHTML = html + standingsHtml();
     }
+  }
+
+  // ---------- estadísticas de jugadores (ocultas por defecto: también delatan resultados) ----------
+  const hasStats = (c) => !!(DATA && DATA.stats && DATA.stats[c] && DATA.stats[c].cats.length);
+  function renderStats(list, head) {
+    const comp = S.rcomp, st = DATA.stats && DATA.stats[comp];
+    head.innerHTML = `<h1>Estadísticas</h1><div class="sub"><span>${esc(COMPS[comp] ? COMPS[comp].name : '')}</span><span>Top 5 de cada categoría</span></div>`;
+    if (!st) { list.innerHTML = `<div class="empty"><div class="big">📊</div><b>Aún no hay estadísticas</b>Vuelve cuando haya empezado la competición.</div>`; return; }
+    const open = S.reveal || S.peekStats.has(comp);
+    if (!open) {
+      list.innerHTML = `<section class="group"><button class="tbl-lock card" data-stats="${comp}">
+          <span class="tbl-ghost" aria-hidden="true">${'<i></i>'.repeat(6)}</span>
+          <span class="tbl-cta"><svg viewBox="0 0 24 24"><path d="M2 12c1-2.5 5-7 10-7s9 4.5 10 7c-1 2.5-5 7-10 7S3 14.5 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Ver estadísticas</span>
+          <small>Ocultas para no destripar resultados</small></button></section>`;
+      return;
+    }
+    const tn = (id) => esc((T[id] || {}).s || (T[id] || {}).n || '');
+    const fav = (id) => FAV.includes(id) ? ' p-fav' : '';
+    const cards = st.cats.map((c, ci) => {
+      const [top, ...rest] = c.rows;
+      const sub = c.id === 'goals' || c.id === 'assists'
+        ? (top.pj ? `${c.u} · ${top.pj} PJ` : c.u) : c.u;
+      return `<section class="stat card" style="--c:${COMP_COLOR[comp]};--i:${ci}">
+        <div class="stat-h"><b>${esc(c.l)}</b>${c.phase && st.phase ? `<span>${esc(st.phase)}</span>` : ''}</div>
+        <div class="stat-top${fav(top.t)}">
+          <span class="stat-crest">${crest(top.t, 160)}</span>
+          <div class="stat-who"><b>${esc(top.p)}</b><span>${tn(top.t)}</span></div>
+          <div class="stat-v"><b>${top.v}</b><small>${esc(sub)}</small></div>
+        </div>
+        <ol class="stat-rest" start="2">${rest.map((r, i) => `<li class="${fav(r.t)}"><i>${i + 2}</i>${crest(r.t, 48)}<span class="n">${esc(r.p)}<small>${tn(r.t)}</small></span><b>${r.v}</b></li>`).join('')}</ol>
+      </section>`;
+    }).join('');
+    list.innerHTML = `<div class="stats-grid">${cards}</div>
+      ${S.reveal ? '' : `<div class="stats-hide"><button class="tbl-hide" data-stats="${comp}">Ocultar estadísticas</button></div>`}`;
   }
 
   // ---------- clasificación (oculta por defecto: delata resultados) ----------
@@ -497,6 +534,7 @@
   }
   function renderSide() {
     const el = $('#sideExtra');
+    if (S.view === 'stats') { el.innerHTML = ''; return; }
     if (S.view === 'dates') {
       S.calMonth = S.calMonth || S.day.slice(0, 7);
       el.innerHTML = monthCal(S.calMonth);
@@ -517,6 +555,7 @@
   }
 
   function renderAll({ animate = false, dir = 1, scroll = 'instant' } = {}) {
+    document.body.dataset.view = S.view;
     renderSeg(); renderComps(); renderStrip(scroll); renderSide(); renderHero(); renderFoot();
     if (animate) vt(renderList, dir); else renderList();
   }
@@ -542,6 +581,7 @@
     $('#revealBtn').setAttribute('aria-pressed', String(S.reveal));
     patch(M.filter(hasScore).map((m) => m.id));
     renderStandings();
+    if (S.view === 'stats') renderList();
     if (!$('#sheet').hidden && sheetId) openSheet(sheetId, true);
   }
 
@@ -724,17 +764,21 @@
     vt(renderList, d);
   }
   function step(dir) {
+    if (S.view === 'stats') return;
     const opts = $$('#strip [role="option"]');
     const i = opts.findIndex((o) => o.getAttribute('aria-selected') === 'true');
     const next = opts[i + dir];
     if (!next) return;
     if (S.view === 'dates') setDay(next.dataset.day, dir); else setRound(next.dataset.round, dir);
   }
+  const VIEWS = ['dates', 'rounds', 'stats'];
   function setView(v) {
     if (v === S.view) return;
+    const prevView = S.view;
     S.view = v; store.set('view', v);
     if (v === 'rounds' && !S.round[S.rcomp]) S.round[S.rcomp] = currentRound(roundsOf(S.rcomp));
-    renderAll({ animate: true, dir: v === 'rounds' ? 1 : -1 });
+    if (v === 'stats' && !hasStats(S.rcomp)) S.rcomp = Object.keys(DATA.stats || {})[0] || S.rcomp;
+    renderAll({ animate: true, dir: VIEWS.indexOf(v) > VIEWS.indexOf(prevView) ? 1 : -1 });
   }
   function setComp(c) {
     if (S.view === 'dates') {
@@ -744,6 +788,7 @@
       if (!days.includes(S.day)) S.day = defaultDay(filtered());
     } else {
       if (c === S.rcomp || c === 'all' || c === 'fav') return;
+      if (S.view === 'stats' && !hasStats(c)) return;
       S.rcomp = c; store.set('rcomp', c);
       if (!S.round[c]) S.round[c] = currentRound(roundsOf(c));
     }
@@ -791,12 +836,18 @@
     document.addEventListener('click', (e) => {
       const px = e.target.closest('[data-plex]');
       if (px) { e.stopPropagation(); plexAction(px.dataset.plex); return; }
-      const el = e.target.closest('[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');
+      const el = e.target.closest('[data-stats],[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');
       if (!el) return;
       if (el.id === 'themeBtn') { toggleTheme(); return; }
       if (el.id === 'revealBtn') {
-        S.reveal = !S.reveal; S.peek.clear(); S.peekTable.clear(); refreshReveal();
+        S.reveal = !S.reveal; S.peek.clear(); S.peekTable.clear(); S.peekStats.clear(); refreshReveal();
         toast(S.reveal ? 'Resultados visibles' : 'Resultados ocultos');
+        return;
+      }
+      if (el.dataset.stats) {
+        const c = el.dataset.stats;
+        if (S.peekStats.has(c)) S.peekStats.delete(c); else S.peekStats.add(c);
+        vt(renderList, 0);
         return;
       }
       if (el.dataset.table) {
@@ -1008,6 +1059,7 @@
     }
     if (!COMPS[S.comp] && S.comp !== 'all' && S.comp !== 'fav') S.comp = 'all';
     if (!COMPS[S.rcomp]) S.rcomp = 'laliga';
+    if (S.view === 'stats' && !hasStats(S.rcomp)) S.rcomp = Object.keys(DATA.stats || {})[0] || 'laliga';
     S.day = defaultDay(filtered(S.comp));
     for (const c of Object.keys(COMPS)) S.round[c] = currentRound(roundsOf(c));
     bind();
