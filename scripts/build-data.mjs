@@ -337,6 +337,45 @@ async function previousTv() {
   return prev;
 }
 
+// ---------- Clasificación ----------
+function zoneOf(desc) {
+  const d = (desc || '').toLowerCase();
+  if (!d) return '';
+  if (/relegation|descenso/.test(d)) return 'rel';
+  if (/conference/.test(d)) return 'uecl';
+  if (/europa league/.test(d)) return 'uel';
+  if (/octavos|round of 16|qualif(y|ies) for/.test(d)) return 'r16';
+  if (/playoff/.test(d)) return 'po';
+  if (/champions/.test(d)) return 'ucl';
+  if (/elimin/.test(d)) return 'out';
+  return 'other';
+}
+const ZONE_LABEL = { ucl: 'Champions League', uel: 'Europa League', uecl: 'Conference League (previa)', rel: 'Descenso', r16: 'Octavos de final', po: 'Playoff de eliminatorias', out: 'Eliminado', other: '' };
+
+async function loadStandings(comp) {
+  try {
+    const d = await get(`https://site.api.espn.com/apis/v2/sports/soccer/${comp.espn}/standings?season=${SEASON}&lang=es&region=es`);
+    const group = (d.children || [])[0];
+    if (!group || !group.standings || !group.standings.entries || !group.standings.entries.length) return null;
+    const rows = group.standings.entries.map((e) => {
+      const st = Object.fromEntries((e.stats || []).map((s) => [s.name, s]));
+      const n = (k) => Number(st[k] && st[k].value != null ? st[k].value : (st[k] && st[k].displayValue) || 0) || 0;
+      const id = addTeam(e.team);
+      return {
+        t: id, r: n('rank'), pj: n('gamesPlayed'), g: n('wins'), e: n('ties'), p: n('losses'),
+        gf: n('pointsFor'), gc: n('pointsAgainst'), dg: n('pointDifferential'), pts: n('points'),
+        z: zoneOf(e.note && e.note.description),
+      };
+    }).sort((a, b) => a.r - b.r);
+    const zones = [...new Set(rows.map((r) => r.z).filter((z) => z && z !== 'other'))].map((z) => ({ z, l: ZONE_LABEL[z] }));
+    log(comp.name, 'clasificación:', rows.length, 'equipos');
+    return { name: group.standings.seasonDisplayName || group.name || comp.name, rows, zones };
+  } catch (e) {
+    log('Clasificación no disponible', comp.name, e.message);
+    return null;
+  }
+}
+
 // ---------- main ----------
 async function main() {
   log('Temporada', `${SEASON}/${SEASON + 1}`);
@@ -345,6 +384,11 @@ async function main() {
     const list = await loadEspn(comp);
     if (comp.id === 'laliga') await laligaRounds(list); else cupRounds(list, comp);
     all.push(...list);
+  }
+  const standings = {};
+  for (const comp of COMPS.filter((c) => ['laliga', 'ucl'].includes(c.id))) {
+    const s = await loadStandings(comp);
+    if (s) standings[comp.id] = s;
   }
   const [prev, tv] = [await previousTv(), await loadTv(all)];
   for (const m of all) {
@@ -359,6 +403,7 @@ async function main() {
     season: `${SEASON}/${String((SEASON + 1) % 100).padStart(2, '0')}`,
     comps: COMPS.map(({ id, name, short, espn, logo }) => ({ id, name, short, espn, logo })),
     teams,
+    standings,
     matches: all,
   };
   await mkdir(dirname(OUT), { recursive: true });

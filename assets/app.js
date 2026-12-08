@@ -56,6 +56,7 @@
     round: {},
     reveal: false,
     peek: new Set(),
+    peekTable: new Set(),
     calMonth: null,
   };
   let DATA = null, T = {}, M = [], BY = new Map(), COMPS = {};
@@ -325,7 +326,7 @@
       head.innerHTML = `<h1>${rel ? rel + ', ' + F.long.format(date) : cap(F.long.format(date))}</h1>
         <div class="sub"><span>${ms.length} partido${ms.length === 1 ? '' : 's'}</span>${nLive ? `<span class="pill-live">${nLive} en directo</span>` : ''}</div>`;
       if (!ms.length) {
-        list.innerHTML = `<div class="empty"><div class="big">🗓️</div><b>Sin partidos este día</b>${S.comp === 'fav' ? 'Ni el Depor ni el Barça juegan hoy.' : 'Prueba con otra fecha u otra competición.'}<br><button data-goto="today">Ir al próximo día con partidos</button></div>`;
+        list.innerHTML = `<div class="empty"><div class="big">🗓️</div><b>Sin partidos este día</b>${S.comp === 'fav' ? 'Ni el Depor ni el Barça juegan hoy.' : 'Prueba con otra fecha u otra competición.'}<br><button data-goto="today">Ir al próximo día con partidos</button></div>` + standingsHtml();
         return;
       }
       let html = '', idx = 0;
@@ -336,7 +337,7 @@
         html += compGroup(c, g, idx, labels);
         idx += g.length;
       }
-      list.innerHTML = html;
+      list.innerHTML = html + standingsHtml();
     } else {
       const rounds = roundsOf(S.rcomp);
       const r = rounds.find((x) => x.k === S.round[S.rcomp]) || rounds[0];
@@ -363,8 +364,59 @@
           <div class="card">${ms.map((m, i) => matchRow(m, idx + i)).join('')}</div></section>`;
         idx += ms.length;
       }
-      list.innerHTML = html;
+      list.innerHTML = html + standingsHtml();
     }
+  }
+
+  // ---------- clasificación (oculta por defecto: delata resultados) ----------
+  function formOf(teamId, comp) {
+    return M.filter((m) => m.c === comp && (m.h === teamId || m.a === teamId) && phase(m) === 'ft' && Array.isArray(m.sc))
+      .sort((a, b) => b.d.localeCompare(a.d)).slice(0, 5).reverse()
+      .map((m) => {
+        const [gh, ga] = m.sc; const mine = m.h === teamId ? gh - ga : ga - gh;
+        return mine > 0 ? 'w' : mine < 0 ? 'l' : 'd';
+      });
+  }
+  function standingsHtml() {
+    const comp = S.view === 'dates' ? S.comp : S.rcomp;
+    const st = DATA.standings && DATA.standings[comp];
+    if (!st) return '';
+    const open = S.reveal || S.peekTable.has(comp);
+    const head = `<div class="group-h" style="--c:${COMP_COLOR[comp]}"><span class="g-logo"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 3v18"/></svg></span><b>Clasificación</b><span>${esc(COMPS[comp].name)}</span><span class="g-line"></span>
+      ${open && !S.reveal ? `<button class="tbl-hide" data-table="${comp}">Ocultar</button>` : ''}</div>`;
+    if (!open) {
+      return `<section class="group standings" id="standings">${head}
+        <button class="tbl-lock card" data-table="${comp}">
+          <span class="tbl-ghost" aria-hidden="true">${'<i></i>'.repeat(6)}</span>
+          <span class="tbl-cta"><svg viewBox="0 0 24 24"><path d="M2 12c1-2.5 5-7 10-7s9 4.5 10 7c-1 2.5-5 7-10 7S3 14.5 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Ver clasificación</span>
+          <small>Oculta para no destripar resultados</small>
+        </button></section>`;
+    }
+    const rows = st.rows.map((r, i) => {
+      const t = T[r.t] || {};
+      const fav = FAV.includes(r.t);
+      const form = formOf(r.t, comp).map((x) => `<i class="f-${x}">${x === 'w' ? 'G' : x === 'l' ? 'P' : 'E'}</i>`).join('');
+      const dg = r.dg > 0 ? '+' + r.dg : String(r.dg);
+      return `<tr class="${fav ? 'fav' : ''} ${r.z ? 'z-' + r.z : ''}" style="--i:${i}">
+        <td class="pos"><span>${r.r}</span></td>
+        <td class="tm"><div class="tmi">${crest(r.t, 48)}<span class="${fav ? 'is-fav' : ''}">${esc(t.s || t.n)}</span></div></td>
+        <td>${r.pj}</td><td class="wide">${r.g}</td><td class="wide">${r.e}</td><td class="wide">${r.p}</td>
+        <td class="wide">${r.gf}:${r.gc}</td><td class="dg">${dg}</td><td class="pts">${r.pts}</td>
+        <td class="form wide">${form}</td></tr>`;
+    }).join('');
+    const legend = st.zones.map((z) => `<span class="lg z-${z.z}"><i></i>${esc(z.l)}</span>`).join('');
+    return `<section class="group standings" id="standings">${head}
+      <div class="card tbl-wrap"><table class="tbl">
+        <thead><tr><th class="pos">#</th><th class="tm">Equipo</th><th>PJ</th><th class="wide">G</th><th class="wide">E</th><th class="wide">P</th><th class="wide">Goles</th><th>DG</th><th class="pts">Pts</th><th class="form wide">Últimos</th></tr></thead>
+        <tbody>${rows}</tbody></table>
+        ${legend ? `<div class="legend">${legend}</div>` : ''}
+      </div></section>`;
+  }
+  function renderStandings() {
+    const el = $('#standings');
+    const html = standingsHtml();
+    if (el) { if (html) el.outerHTML = html; else el.remove(); }
+    else if (html) $('#list').insertAdjacentHTML('beforeend', html);
   }
 
   // ---------- render: side extra (desktop calendar / round grid) ----------
@@ -432,6 +484,7 @@
   function refreshReveal() {
     $('#revealBtn').setAttribute('aria-pressed', String(S.reveal));
     patch(M.filter(hasScore).map((m) => m.id));
+    renderStandings();
     if (!$('#sheet').hidden && sheetId) openSheet(sheetId, true);
   }
 
@@ -539,11 +592,17 @@
   // ---------- events ----------
   function bind() {
     document.addEventListener('click', (e) => {
-      const el = e.target.closest('[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#revealBtn,#prevBtn,#nextBtn,#calBtn');
+      const el = e.target.closest('[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#revealBtn,#prevBtn,#nextBtn,#calBtn');
       if (!el) return;
       if (el.id === 'revealBtn') {
-        S.reveal = !S.reveal; S.peek.clear(); refreshReveal();
+        S.reveal = !S.reveal; S.peek.clear(); S.peekTable.clear(); refreshReveal();
         toast(S.reveal ? 'Resultados visibles' : 'Resultados ocultos');
+        return;
+      }
+      if (el.dataset.table) {
+        const c = el.dataset.table;
+        if (S.peekTable.has(c)) S.peekTable.delete(c); else S.peekTable.add(c);
+        renderStandings();
         return;
       }
       if (el.dataset.reveal) {
@@ -675,6 +734,7 @@
         patch(changed);
         if (sheetId && changed.includes(sheetId)) openSheet(sheetId, true);
         renderComps(); updateStripLive();
+        if (changed.some((id) => phase(BY.get(id)) === 'ft')) renderStandings();
       }
     }
     const anyLive = M.some(isLive) || targets.length;
