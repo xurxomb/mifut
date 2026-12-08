@@ -147,27 +147,29 @@
   function chInfo(c) {
     const n = c.n.replace(/ · .*/, '').trim();
     const free = /gratis/i.test(c.n);
-    let b = c.b, sub = n, mark = '';
+    let b = c.b, sub = n, mark = '', logo = '', wide = '';
     if (b === 'movistar') {
-      mark = 'M+';
+      logo = 'mplus';
       sub = n.replace(/^(Movistar\s*Plus\+|Movistar\+|M\+)\s*/i, '').replace(/Liga de Campeones/i, 'LdC').trim() || 'Plus+';
+      wide = /^LdC/.test(sub) ? 'mplus-ldc' : /^LaLiga/i.test(sub) ? 'mplus-laliga' : 'mplus';
     } else if (b === 'dazn') {
-      mark = 'DA<br>ZN';
+      logo = wide = 'dazn';
       sub = free ? 'Gratis' : n.replace(/^DAZN\s*/i, '').trim();
     } else if (b === 'rtve') {
-      mark = /play/i.test(n) ? '▶' : /teledeporte/i.test(n) ? 'tdp' : '1';
+      logo = wide = /play/i.test(n) ? 'rtve-play' : /teledeporte/i.test(n) ? 'tdp' : 'la1';
       sub = /play/i.test(n) ? 'RTVE Play' : /teledeporte/i.test(n) ? 'Teledeporte' : 'La 1';
     } else if (b === 'orange') {
-      mark = 'orange';
+      logo = wide = 'orange';
       sub = n.replace(/^Orange\s*/i, '').trim();
     } else if (b === 'stream') {
       mark = '▶';
     } else {
       mark = esc((n.match(/[A-Za-z0-9]/g) || ['T', 'V']).slice(0, 3).join('').toUpperCase());
     }
-    return { b, free, mark, sub, region: (c.n.match(/ · (.*)$/) || [])[1] || '', dl: c.dl || '' };
+    return { b, free, mark, logo, wide, sub, region: (c.n.match(/ · (.*)$/) || [])[1] || '', dl: c.dl || '' };
   }
-  const chIco = (x) => `<i class="ci ci-${x.b}${x.free ? ' ci-free' : ''}" aria-hidden="true">${x.mark}</i>`;
+  const chImg = (f) => `<img src="assets/channels/${f}.svg" alt="" loading="lazy" decoding="async">`;
+  const chIco = (x) => `<i class="ci ci-${x.logo || x.b}${x.free ? ' ci-free' : ''}" aria-hidden="true">${x.logo ? chImg(x.logo) : x.mark}</i>`;
   // Agrupa por cadena (lo gratuito aparte) conservando el orden
   function chGroups(m) {
     const g = new Map();
@@ -549,7 +551,7 @@
       const full = c.n.replace(/ · .*/, '').replace(/\s*\(gratis\)/i, '').replace(/^Movistar\+$/, 'Movistar Plus+');
       const brand = x.free ? 'DAZN · gratis' : full !== x.sub ? full : BRAND_NAME[x.b] || 'TV';
       const dial = x.dl ? x.dl.split(' · ').map((d) => `<small>${esc(d)}</small>`).join('') : x.free ? '<small>Con registro en la app</small>' : x.region ? `<small>${esc(x.region)}</small>` : '';
-      return `<div class="chq${x.free ? ' free' : ''}" title="${esc(c.n)}">${chIco(x)}<b>${esc(x.sub || c.n)}</b><span class="chq-br">${esc(brand)}</span>${dial}</div>`;
+      return `<div class="chq${x.free ? ' free' : ''}" title="${esc(c.n)}">${x.wide ? `<span class="chq-logo lg-${x.wide}">${chImg(x.wide)}</span>` : chIco(x)}<b>${esc(x.sub || c.n)}</b><span class="chq-br">${esc(brand)}</span>${dial}</div>`;
     }).join('')}</div>` : `<div class="ch"><span class="ch-ico">?</span><div><b>Canal por confirmar</b><small>Se actualiza automáticamente</small></div></div>`;
     $('#sheetBody').innerHTML = `
       <div class="sd-top">${compLogo(comp)}<span id="sheetTitle">${esc(comp.name)} · ${esc(m.rl)}</span></div>

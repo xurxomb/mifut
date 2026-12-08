@@ -40,3 +40,7 @@ python3 -m http.server 4173
 ```
 
 Abre <http://localhost:4173>. Parámetros de prueba: `?nolive` desactiva el refresco en directo y `?src=ruta.json` carga otro fichero de datos.
+
+## Logos de canales
+
+Los logos de `assets/channels/` vienen de Wikimedia Commons y son marcas de sus propietarios (Movistar Plus+, DAZN, Orange, RTVE). Se usan solo para identificar dónde se emite cada partido.
