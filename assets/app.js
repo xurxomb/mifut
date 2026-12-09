@@ -914,134 +914,86 @@
   }
 
   // ---------- arrastrar hacia abajo para recargar ----------
-  // El color de la cabecera "gotea" según tiras; al soltar se forma una ola con burbujas
-  // mientras se recargan los datos (sin recargar la página: nada salta ni cambia de fuente).
+  // El contenido baja con el dedo y en el hueco aparece una gota que se estira;
+  // al pasar el punto de recarga la gota se recoge en un círculo que gira mientras se actualiza.
   function pullToRefresh() {
-    const NS = 'http://www.w3.org/2000/svg';
     const ind = document.createElement('div');
     ind.className = 'ptr'; ind.setAttribute('aria-hidden', 'true');
-    ind.innerHTML = `<svg xmlns="${NS}"><path class="liq"/><g class="bub"></g></svg>`;
+    ind.innerHTML = `<svg viewBox="0 0 80 140"><path class="drop"/><g class="ico"><path d="M46.5 22a6.5 6.5 0 1 1-1.9-4.6"/><path d="M46.8 15.2v3.6h-3.6"/></g><circle class="spin" cx="40" cy="22" r="7.5" pathLength="100"/></svg>`;
     document.body.appendChild(ind);
-    const svg = $('svg', ind), path = $('.liq', ind), bubG = $('.bub', ind);
-    const TRIGGER = 80, MAX = 130, H = 170;
-    let W = innerWidth, drips = [], bubbles = [], drops = [];
-    const seed = () => {
-      W = innerWidth; svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-      const n = Math.max(7, Math.round(W / 34));
-      drips = Array.from({ length: n }, (_, i) => ({
-        x: (i + 0.2 + Math.random() * 0.6) * (W / n),
-        w: 4 + Math.random() * 7,            // semiancho de la gota
-        f: Math.pow(Math.random(), 1.4),     // cuánto cae: pocas largas, muchas cortas
-        ph: Math.random() * 6.28,
-      }));
-      drops.forEach((c) => c.remove());
-      drops = drips.filter((d) => d.f > 0.62).map((d) => { const c = document.createElementNS(NS, 'circle'); c.setAttribute('class', 'drop'); svg.insertBefore(c, bubG); return { d, c }; });
+    const drop = $('.drop', ind), ico = $('.ico', ind);
+    const root = document.documentElement;
+    const TRIGGER = 92, MAX = 150, HOLD = 52, CX = 40, CY = 22;
+    let y0 = null, x0 = 0, off = 0, active = false, busy = false;
+    const setOff = (v, anim = false) => {
+      root.classList.toggle('ptr-anim', anim);
+      if (v > 0) root.classList.add('ptr-on');
+      root.style.setProperty('--ptr', v.toFixed(1) + 'px');
+      ind.style.opacity = v > 6 ? '1' : '0';
     };
-    seed(); addEventListener('resize', seed);
-    // borde inferior del líquido: banda fina + gotas redondeadas
-    const edge = (band, p, t) => {
-      const pts = [];
-      for (let x = 0; x <= W + 2; x += 2) {
-        let y = band;
-        for (const d of drips) {
-          const u = (x - d.x) / d.w;
-          if (Math.abs(u) < 3) {
-            const len = p * 78 * (0.12 + d.f) * (1 + 0.05 * Math.sin(t * 3 + d.ph));
-            // dedo con punta redonda y base que se abre hacia la banda
-            const au = Math.abs(u);
-            const finger = au < 1 ? Math.max(0, len - d.w) + d.w * Math.sqrt(1 - u * u) : 0;
-            const flare = Math.min(len, d.w * 2.2) * Math.exp(-Math.pow((au - 0.6) / 1.1, 2)) * (au > 0.6 ? 1 : 1);
-            y = Math.max(y, band + finger, band + flare * 0.8);
-          }
-        }
-        pts.push([x, y]);
-      }
-      return pts;
+    // gota: círculo arriba + círculo menor abajo unidos por curvas (se estrecha en el centro)
+    const shape = (stretch) => {
+      const k = Math.min(stretch / 46, 1);
+      const r1 = 14 - 1.5 * k, r2 = 14 - 6 * k, y2 = CY + stretch;
+      if (stretch < 0.5) return `M${CX - r1},${CY} a${r1},${r1} 0 1,0 ${2 * r1},0 a${r1},${r1} 0 1,0 ${-2 * r1},0 Z`;
+      const n = (r1 + r2) / 2 * (1 - 0.28 * k); // cintura
+      const mid = (CY + y2) / 2;
+      return `M${CX - r1},${CY} A${r1},${r1} 0 0,1 ${CX + r1},${CY}
+        C${CX + r1},${CY + r1 * 0.9} ${CX + n},${mid - 4} ${CX + n},${mid}
+        S${CX + r2},${y2 - r2 * 0.9} ${CX + r2},${y2}
+        A${r2},${r2} 0 0,1 ${CX - r2},${y2}
+        C${CX - r2},${y2 - r2 * 0.9} ${CX - n},${mid + 4} ${CX - n},${mid}
+        S${CX - r1},${CY + r1 * 0.9} ${CX - r1},${CY} Z`;
     };
-    const wave = (band, t, amp) => {
-      const pts = [];
-      for (let x = 0; x <= W + 4; x += 4) pts.push([x, band + amp * Math.sin(x / 38 + t * 4.2) + amp * 0.6 * Math.sin(x / 17 - t * 6.1)]);
-      return pts;
-    };
-    const draw = (pts) => { path.setAttribute('d', `M0,-2 H${W} V${pts[pts.length - 1][1].toFixed(1)} ` + pts.reverse().map(([x, y]) => `L${x},${y.toFixed(1)}`).join(' ') + ' Z'); };
-    let y0 = null, x0 = 0, off = 0, active = false, busy = false, raf = 0, t0 = 0;
     const paint = () => {
-      const p = Math.min(off / TRIGGER, 1);
-      ind.style.opacity = off > 2 ? '1' : '0';
-      ind.classList.toggle('armed', off >= TRIGGER);
-      const t = performance.now() / 1000, band = 2 + p * 7 + Math.max(0, off - TRIGGER) * 0.12;
-      draw(edge(band, p, t));
-      // gotas sueltas bajo las más largas cuando ya casi se suelta
-      for (const { d, c } of drops) {
-        const k = Math.max(0, (p - 0.7) / 0.3);
-        const len = p * 78 * (0.12 + d.f);
-        c.setAttribute('cx', d.x.toFixed(1)); c.setAttribute('cy', (band + len + 6 + k * 10 + Math.sin(t * 4 + d.ph) * 1.5).toFixed(1));
-        c.setAttribute('r', (k * d.w * 0.55).toFixed(1));
-      }
+      const stretch = Math.min(Math.max(0, off - 46) * 0.6, 46);
+      drop.setAttribute('d', shape(stretch));
+      ico.style.transform = `rotate(${Math.min(off / TRIGGER, 1) * 300}deg)`;
+      ind.style.setProperty('--top-off', off.toFixed(1) + 'px');
+      setOff(off);
     };
-    const wobble = () => { if (active && !busy) { paint(); raf = requestAnimationFrame(wobble); } };
-    const retract = (from, ms = 320) => new Promise((res) => {
+    const spring = (from, to, ms, fn) => new Promise((res) => {
       const st = performance.now();
       const tick = (now) => {
-        const k = Math.min((now - st) / ms, 1), e = 1 - Math.pow(1 - k, 3);
-        from(1 - e);
-        if (k < 1) requestAnimationFrame(tick); else { ind.style.opacity = '0'; res(); }
+        const k = Math.min((now - st) / ms, 1);
+        const e = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2); // easeOutBack
+        fn(from + (to - from) * e);
+        if (k < 1) requestAnimationFrame(tick); else res();
       };
       requestAnimationFrame(tick);
     });
-    const reset = () => {
-      cancelAnimationFrame(raf); active = false;
-      const o = off; retract((r) => { off = o * r; paint(); }).then(() => { off = 0; });
-    };
-    // carga: ola con burbujas que suben
-    const loadingAnim = () => {
-      const t = (performance.now() - t0) / 1000;
-      const grow = Math.min(t / 0.35, 1);
-      draw(wave(10 + 22 * grow, t, 3 + 3 * grow));
-      if (Math.random() < 0.25 && bubbles.length < 14) {
-        const c = document.createElementNS(NS, 'circle');
-        bubbles.push({ el: c, x: Math.random() * W, y: 26 + Math.random() * 6, r: 1.5 + Math.random() * 3.5, v: 18 + Math.random() * 30, born: t });
-        bubG.appendChild(c);
-      }
-      bubbles = bubbles.filter((b) => {
-        const age = t - b.born; const y = b.y - age * b.v;
-        if (y < 2) { b.el.remove(); return false; }
-        b.el.setAttribute('cx', (b.x + Math.sin(age * 5 + b.r) * 3).toFixed(1));
-        b.el.setAttribute('cy', y.toFixed(1)); b.el.setAttribute('r', b.r.toFixed(1));
-        return true;
-      });
-      raf = requestAnimationFrame(loadingAnim);
-    };
     async function refresh() {
-      busy = true; cancelAnimationFrame(raf);
-      drops.forEach(({ c }) => c.setAttribute('r', '0'));
-      document.body.classList.add('ptr-loading');
+      busy = true;
       if (navigator.vibrate) navigator.vibrate(10);
-      t0 = performance.now(); loadingAnim();
-      const minShow = new Promise((r) => setTimeout(r, 900));
+      // la gota se recoge (rebote) y el contenido queda a la altura del círculo
+      const s0 = Math.min(Math.max(0, off - 46) * 0.6, 46);
+      ind.classList.add('snap');
+      spring(s0, 0, 360, (v) => drop.setAttribute('d', shape(Math.max(0, v))));
+      off = HOLD; setOff(HOLD, true); ind.style.setProperty('--top-off', HOLD + 'px');
+      ind.classList.add('spinning');
+      const minShow = new Promise((r) => setTimeout(r, 800));
       let hard = false;
       try {
         // ¿hay una versión nueva de la app? entonces sí, recarga completa
         const html = await fetch(`./?t=${Date.now()}`, { cache: 'no-store' }).then((r) => r.text());
         const cur = ($('script[src*="app.js"]') || {}).src || '';
-        const v = /app\.js\?v=(\w+)/.exec(html); const vc = /app\.js\?v=(\w+)/.exec(cur);
+        const v = /app\.js\?v=(\w+)/.exec(html), vc = /app\.js\?v=(\w+)/.exec(cur);
         if (v && vc && v[1] !== vc[1]) hard = true;
       } catch { /* sin conexión: seguimos con los datos */ }
       if (hard) { await minShow; location.reload(); return; }
+      let ok = true;
       try {
         const d = await loadData(); lastLoad = Date.now();
         const prev = BY; ingest(d);
         for (const m of M) { const p = prev.get(m.id); if (p && p._liveAt && p._liveAt > Date.parse(d.updated)) Object.assign(m, pickLive(p)); }
         await minShow;
         renderAll(); pollLive(true); plexSync();
-        toast('Actualizado');
-      } catch { await minShow; toast('Sin conexión: no se pudo actualizar'); }
-      cancelAnimationFrame(raf);
-      document.body.classList.remove('ptr-loading');
-      const st = performance.now() - t0;
-      await retract((r) => draw(wave(32 * r, st / 1000, 6 * r)), 380);
-      bubbles.forEach((b) => b.el.remove()); bubbles = [];
-      off = 0; busy = false;
+      } catch { ok = false; await minShow; }
+      ind.classList.remove('spinning'); ind.classList.add('done');
+      await new Promise((r) => setTimeout(r, 160));
+      off = 0; setOff(0, true); ind.style.setProperty('--top-off', '0px');
+      toast(ok ? 'Actualizado' : 'Sin conexión: no se pudo actualizar');
+      setTimeout(() => { ind.classList.remove('snap', 'done'); root.classList.remove('ptr-anim', 'ptr-on'); busy = false; }, 400);
     }
     addEventListener('touchstart', (e) => {
       if (busy || e.touches.length > 1 || !$('#sheet').hidden || window.scrollY > 2) { y0 = null; return; }
@@ -1053,21 +1005,25 @@
       if (!active) {
         if (Math.abs(dx) > 10 && Math.abs(dx) > dy) { y0 = null; return; } // gesto horizontal: no es recargar
         if (dy < -4) { y0 = null; return; }
-        if (dy < 10) return;
+        if (dy < 8) return;
         if (window.scrollY > 2) { y0 = null; return; }
-        active = true; cancelAnimationFrame(raf); raf = requestAnimationFrame(wobble);
+        active = true; root.classList.remove('ptr-anim');
       }
-      if (e.cancelable) e.preventDefault(); // sin el rebote nativo: solo se mueve el líquido
-      off = Math.min(Math.max(0, dy - 10) * 0.55, MAX);
-      const was = ind.classList.contains('armed');
-      paint();
+      if (e.cancelable) e.preventDefault(); // sin el rebote nativo: lo que se mueve es el contenido
+      const d = Math.max(0, dy - 8);
+      off = Math.min(MAX, d < 60 ? d * 0.8 : 48 + (d - 60) * 0.45); // resistencia creciente
+      const was = off >= TRIGGER - 1e-6 && ind.classList.contains('armed');
+      ind.classList.toggle('armed', off >= TRIGGER);
       if (!was && off >= TRIGGER && navigator.vibrate) navigator.vibrate(6);
+      paint();
     }, { passive: false });
     const end = () => {
       if (y0 == null) return;
       y0 = null;
-      if (active && off >= TRIGGER) { active = false; refresh(); }
-      else if (active) reset();
+      if (!active) return;
+      active = false;
+      if (off >= TRIGGER) { ind.classList.remove('armed'); refresh(); }
+      else { off = 0; setOff(0, true); ind.style.setProperty('--top-off', '0px'); drop.setAttribute('d', shape(0)); setTimeout(() => { if (!active && !busy) root.classList.remove('ptr-anim', 'ptr-on'); }, 400); }
     };
     addEventListener('touchend', end, { passive: true });
     addEventListener('touchcancel', end, { passive: true });
