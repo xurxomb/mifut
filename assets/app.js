@@ -149,7 +149,8 @@
   }
   const BRAND_ORDER = { movistar: 0, dazn: 1, rtve: 2, other: 3, ott: 4, orange: 5, stream: 6 };
   function tvList(m) {
-    return (m.tv || []).filter((c) => !/HDR/.test(c.n))
+    // Orange TV no se muestra: no lo tengo contratado
+    return (m.tv || []).filter((c) => !/HDR/.test(c.n) && c.b !== 'orange' && !/orange/i.test(c.n))
       .map((c, i) => ({ c, i })).sort((a, b) => (BRAND_ORDER[a.c.b] ?? 3) - (BRAND_ORDER[b.c.b] ?? 3) || a.i - b.i).map((x) => x.c);
   }
   // Cada canal: icono cuadrado de su cadena + nombre corto del canal dentro de la cadena
@@ -175,7 +176,7 @@
     } else {
       mark = esc((n.match(/[A-Za-z0-9]/g) || ['T', 'V']).slice(0, 3).join('').toUpperCase());
     }
-    return { b, free, mark, logo, wide, sub, region: (c.n.match(/ · (.*)$/) || [])[1] || '', dl: c.dl || '' };
+    return { b, free, mark, logo, wide, sub, region: (c.n.match(/ · (.*)$/) || [])[1] || '', dl: (c.dl || '').split(' · ').filter((d) => !/orange/i.test(d)).join(' · ') };
   }
   const chImg = (f) => `<img src="assets/channels/${f}.svg" alt="" loading="lazy" decoding="async">`;
   const chIco = (x) => `<i class="ci ci-${x.logo || x.b}${x.free ? ' ci-free' : ''}" aria-hidden="true">${x.logo ? chImg(x.logo) : x.mark}</i>`;
