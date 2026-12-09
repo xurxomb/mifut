@@ -919,3 +919,10 @@ body[data-view="stats"] #stripbar { display: none; }
 .stats-hide { display: flex; justify-content: center; padding: 18px 0 4px; }
 .seg button { min-width: 0; white-space: nowrap; overflow: hidden; }
 @media (min-width: 1024px) { .seg button svg { display: none; } .seg button { font-size: 13px; } }
+
+/* ---------- botón de resultados: solo el ojo ---------- */
+.reveal { width: 40px; padding: 0; justify-content: center; gap: 0; }
+.reveal-txt { display: none; }
+/* modo claro: botones de la cabecera perfilados en oscuro para que se vean */
+[data-theme="light"] .reveal, [data-theme="light"] .theme-btn { background: #fff; border: 1.5px solid #14180c; color: #14180c; }
+[data-theme="light"] .reveal[aria-pressed="true"] { background: var(--accent); border-color: #14180c; color: #fff; }
