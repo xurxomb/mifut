@@ -627,7 +627,7 @@
         <div class="hteam">${crest(m.a, 160)}<span>${esc(a.n)}</span></div>
       </div>
       <div class="sd-when">${cap(F.full.format(new Date(m.d)))}</div>
-      ${hasScore(m) ? `<div class="sd-reveal"><button data-reveal="${m.id}" class="${isShown ? 'on' : ''}">${isShown ? 'Ocultar resultado' : 'Ver resultado'}</button></div>` : ''}
+      ${hasScore(m) && !isShown ? `<div class="sd-reveal"><button data-reveal="${m.id}">Ver resultado</button></div>` : ''}
       ${isShown && m.note ? `<div class="sd-note">${esc(m.note)}</div>` : ''}
       ${isShown ? eventsHtml(m) : ''}
       <div class="sd-sec"><h3>Dónde verlo en España</h3><div class="chs">${chs}</div></div>
