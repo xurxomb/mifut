@@ -586,6 +586,76 @@
     if (!$('#sheet').hidden && sheetId) openSheet(sheetId, true);
   }
 
+  // ---------- alineaciones (ESPN summary; sólo nombres, dorsales y posiciones: nada que destripe) ----------
+  const LU = new Map(), luBusy = new Set(), luRetry = new Set();
+  const LU_EARLY = 90 * 60e3; // ESPN las publica ~1 h antes
+  const hex = (c) => (/^[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : null);
+  const lum = (c) => { const n = parseInt(c, 16), f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(n >> 16) + .7152 * f((n >> 8) & 255) + .0722 * f(n & 255); };
+  const cdist = (a, b) => { const x = parseInt(a, 16), y = parseInt(b, 16); return Math.abs((x >> 16) - (y >> 16)) + Math.abs(((x >> 8) & 255) - ((y >> 8) & 255)) + Math.abs((x & 255) - (y & 255)); };
+  function posKey(name = '') {
+    const n = name.toLowerCase();
+    const depth = n.includes('goalkeeper') ? 0 : n.includes('wing back') ? 1.5 : /defender|back/.test(n) ? 1 : n.includes('defensive') ? 2
+      : n.includes('attacking') ? 4 : /forward|striker|winger/.test(n) ? 5 : 3;
+    const lat = n.includes('center left') ? -.5 : n.includes('center right') ? .5 : n.includes('left') ? -1 : n.includes('right') ? 1 : 0;
+    return { depth, lat };
+  }
+  function parseLineup(d) {
+    const R = d.rosters || [];
+    const sides = ['home', 'away'].map((ha) => {
+      const r = R.find((x) => x.homeAway === ha); if (!r) return null;
+      const pl = (r.roster || []).map((p) => ({ n: p.athlete?.shortName || p.athlete?.displayName || '', l: p.athlete?.lastName || p.athlete?.displayName || '', j: p.jersey || '', pos: p.position?.name || '', ab: p.position?.abbreviation || '', s: !!p.starter }));
+      const xi = pl.filter((p) => p.s); if (xi.length !== 11) return null;
+      const gk = xi.find((p) => posKey(p.pos).depth === 0) || xi[0];
+      const out = xi.filter((p) => p !== gk).map((p) => ({ ...p, ...posKey(p.pos) })).sort((a, b) => a.depth - b.depth);
+      let counts = String(r.formation || '').split('-').map(Number).filter((x) => x > 0);
+      if (counts.reduce((a, b) => a + b, 0) !== 10) { const g = new Map(); out.forEach((p) => g.set(p.depth, (g.get(p.depth) || 0) + 1)); counts = [...g.values()]; }
+      const lines = [[gk]]; let i = 0;
+      for (const c of counts) { lines.push(out.slice(i, i + c).sort((a, b) => a.lat - b.lat)); i += c; }
+      const team = (d.boxscore?.teams || []).find((t) => t.team?.id === r.team?.id)?.team || r.team || {};
+      return { f: r.formation || counts.join('-'), lines, bench: pl.filter((p) => !p.s), kit: hex(r.uniform?.color) || hex(team.color) || 'cccccc', alt: hex(r.uniform?.alternateColor) || hex(team.alternateColor) };
+    });
+    if (!sides[0] || !sides[1]) return null;
+    const [H, A] = sides; // si las equipaciones se confunden, el visitante usa su color alternativo
+    if (A.alt && cdist(H.kit, A.kit) < 120) A.kit = A.alt;
+    return sides;
+  }
+  function luDot(p, kit) {
+    const ink = lum(kit) > .4 ? '#0b0c0b' : '#fff';
+    return `<div class="lu-p" title="${esc(p.n)}"><span class="lu-dot" style="background:#${kit};color:${ink}">${esc(p.j)}</span><span class="lu-n">${esc(p.l)}</span></div>`;
+  }
+  function lineupHtml(m) {
+    const L = LU.get(m.id);
+    if (!L) {
+      const soon = Date.parse(m.d) - Date.now() > LU_EARLY && phase(m) === 'pre';
+      const msg = soon ? 'Se publican aprox. 1 h antes del inicio' : luBusy.has(m.id) ? 'Cargando…' : 'Aún no publicadas';
+      return `<h3>Alineaciones</h3><div class="lu-empty">${msg}</div>`;
+    }
+    const [H, A] = L, t = T[m.h] || {}, a = T[m.a] || {};
+    const half = (S_, top) => {
+      const rows = top ? S_.lines : [...S_.lines].reverse();
+      return `<div class="lu-half${top ? ' top' : ''}">${rows.map((r) => `<div class="lu-row">${(top ? [...r].reverse() : r).map((p) => luDot(p, S_.kit)).join('')}</div>`).join('')}</div>`;
+    };
+    const tag = (id, tm, S_) => `<div class="lu-tag">${crest(id, 60)}<b>${esc(tm.s || tm.n)}</b><span>${esc(S_.f)}</span></div>`;
+    const bench = (S_, id, tm) => `<div class="lu-bc"><div class="lu-bh">${crest(id, 40)}${esc(tm.s || tm.n)}</div>${S_.bench.map((p) => `<div><i>${esc(p.j)}</i>${esc(p.n)}</div>`).join('')}</div>`;
+    return `<h3>Alineaciones</h3>
+      <div class="lu-pitch">${tag(m.h, t, H)}${half(H, true)}<div class="lu-mid"></div>${half(A, false)}${tag(m.a, a, A)}</div>
+      ${H.bench.length || A.bench.length ? `<details class="lu-bench"><summary>Suplentes</summary><div class="lu-bg">${bench(H, m.h, t)}${bench(A, m.a, a)}</div></details>` : ''}`;
+  }
+  async function loadLineup(m) {
+    if (LU.has(m.id) || luBusy.has(m.id)) return;
+    if (phase(m) === 'pre' && Date.parse(m.d) - Date.now() > LU_EARLY) return;
+    luBusy.add(m.id);
+    try {
+      const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${COMPS[m.c].espn}/summary?event=${m.id}&lang=es&region=es`);
+      const L = parseLineup(await r.json());
+      if (L) LU.set(m.id, L);
+    } catch { /* sin red */ }
+    luBusy.delete(m.id);
+    if (!LU.has(m.id) && !luRetry.has(m.id)) { luRetry.add(m.id); setTimeout(() => { luRetry.delete(m.id); if (sheetId === m.id) loadLineup(m); }, 120e3); }
+    const box = sheetId === m.id && $('#sdLineup');
+    if (box) { const open = $('.lu-bench', box)?.open; box.innerHTML = lineupHtml(m); if (open) $('.lu-bench', box).open = true; }
+  }
+
   // ---------- sheet ----------
   let sheetId = null, sheetMode = null;
   // goles y expulsados (solo si el resultado está a la vista)
@@ -608,6 +678,7 @@
   function openSheet(id, refresh = false) {
     const m = BY.get(id); if (!m) return;
     sheetId = id; sheetMode = 'match';
+    const benchOpen = refresh && !!$('#sdLineup .lu-bench')?.open;
     const t = T[m.h] || {}, a = T[m.a] || {}, comp = COMPS[m.c];
     const tv = tvList(m);
     const isShown = shown(m);
@@ -632,14 +703,17 @@
       ${isShown ? eventsHtml(m) : ''}
       <div class="sd-sec"><h3>Dónde verlo en España</h3><div class="chs">${chs}</div></div>
       ${['pre', 'delayed', 'live', 'ht', 'break', 'pens'].includes(phase(m)) && window.MiFuPlex ? `<div class="sd-sec"><h3>Grabar en Plex</h3><div class="plex" id="plexBox"></div></div>` : ''}
+      <div class="sd-sec" id="sdLineup">${lineupHtml(m)}</div>
       <div class="sd-sec"><h3>Información</h3><div class="info">
         <div><small>Competición</small><b>${esc(comp.name)}</b></div>
         <div><small>Ronda</small><b>${esc(m.rl)}</b></div>
         ${m.v ? `<div class="wide"><small>Estadio</small><b>${esc(m.v)}</b></div>` : ''}
       </div></div>
       <a class="sd-link" href="https://www.espn.com.mx/futbol/partido/_/juegoId/${m.id}" target="_blank" rel="noopener">Ficha en ESPN<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 17L17 7M9 7h8v8"/></svg></a>`;
+    if (benchOpen) $('#sdLineup .lu-bench').open = true;
     if (!refresh) showSheet();
     if ($('#plexBox')) plexRender(m);
+    loadLineup(m);
   }
 
   // ---------- Plex: grabar el partido ----------
