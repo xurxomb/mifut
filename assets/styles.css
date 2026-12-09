@@ -982,3 +982,17 @@ body[data-view="stats"] #stripbar { display: none; }
 
 /* partido ya jugado: dónde se emitió, en una línea */
 .sd-aired { text-align: center; color: var(--muted); font-size: 12px; margin-top: 4px; opacity: .8; }
+
+/* avisos en ntfy (dentro de «Grabar en Plex») */
+.ntfy:empty { display: none; }
+.ntfy { margin-top: 10px; display: grid; }
+.ntfy > .plex-link { justify-self: center; text-decoration: none; padding: 6px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--text); font-size: 13px; }
+.ntfy-on { display: grid; gap: 6px; justify-items: center; text-align: center; font-size: 13px; color: var(--muted); }
+.ntfy-on b { color: var(--text); font-weight: 600; word-break: break-all; }
+.ntfy-links { display: flex; gap: 14px; }
+.ntfy-form { display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.ntfy-form label { font-size: 13px; font-weight: 650; }
+.ntfy-form input { height: 42px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); font: 500 15px var(--mono); }
+.ntfy-form small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.ntfy-acts { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.ntfy-acts .plex-btn { height: 42px; padding: 0 16px; }

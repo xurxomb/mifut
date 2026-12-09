@@ -706,7 +706,7 @@
       ${isShown && m.note ? `<div class="sd-note">${esc(m.note)}</div>` : ''}
       ${isShown ? eventsHtml(m) : ''}
       ${past ? '' : `<div class="sd-sec"><h3>Dónde verlo en España</h3><div class="chs">${chs}</div></div>`}
-      ${['pre', 'delayed', 'live', 'ht', 'break', 'pens'].includes(phase(m)) && window.MiFuPlex ? `<div class="sd-sec"><h3>Grabar en Plex</h3><div class="plex" id="plexBox"></div></div>` : ''}
+      ${['pre', 'delayed', 'live', 'ht', 'break', 'pens'].includes(phase(m)) && window.MiFuPlex ? `<div class="sd-sec"><h3>Grabar en Plex</h3><div class="plex" id="plexBox"></div><div class="ntfy" id="ntfyBox"></div></div>` : ''}
       <div class="sd-sec" id="sdLineup">${lineupHtml(m)}</div>
       <div class="sd-sec"><h3>Información</h3><div class="info">
         <div><small>Competición</small><b>${esc(comp.name)}</b></div>
@@ -730,6 +730,7 @@
   async function plexRender(m, msg = '') {
     const box = $('#plexBox'); if (!box || sheetId !== m.id) return;
     const P = window.MiFuPlex;
+    ntfyRender();
     if (!P.connected()) {
       box.innerHTML = `<p class="plex-tx">Conecta tu cuenta de Plex una vez y podrás grabar cualquier partido desde aquí.</p>${plexBtn('login', 'Conectar con Plex')}`;
       return;
@@ -767,9 +768,9 @@
     const busy = (t) => { box.innerHTML = `<p class="plex-tx"><span class="plex-spin"></span>${esc(t)}</p>`; };
     try {
       if (act === 'login') { busy('Inicia sesión en la ventana de Plex…'); await P.login(); toast('Plex conectado'); plexSync(); return plexRender(m); }
-      if (act === 'logout') { P.logout(); toast('Plex desconectado'); const ids = [...REC.keys()]; REC.clear(); patch(ids); renderHero(); return plexRender(m); }
+      if (act === 'logout') { await ntfySync(new Map()); P.logout(); toast('Plex desconectado'); const ids = [...REC.keys()]; REC.clear(); patch(ids); renderHero(); return plexRender(m); }
       if (act === 'cancel') {
-        busy('Cancelando…'); await P.cancel(P.recs()[m.id].key); P.saveRec(m.id, null); toast('Grabación cancelada'); REC.delete(m.id); patch([m.id]); renderHero(); return plexRender(m);
+        busy('Cancelando…'); await P.cancel(P.recs()[m.id].key); P.saveRec(m.id, null); ntfyDrop(m.id); toast('Grabación cancelada'); REC.delete(m.id); patch([m.id]); renderHero(); plexSync(); return plexRender(m);
       }
       if (act === 'fix' && plexPlan) {
         busy('Ajustando los márgenes…');
@@ -804,10 +805,91 @@
       plexRender(m, e.message || 'Algo ha fallado con Plex');
     }
   }
+  // ---------- avisos en ntfy cuando empieza una grabación ----------
+  // Se programan en ntfy (máx. 3 días antes) con un id por partido: si la grabación
+  // se cancela o cambia de hora, el aviso se borra o se reemplaza.
+  const NTFY_MAX = 3 * 864e5 - 10 * 60e3;
+  const ntfyUrl = () => { const v = store.get('ntfy', ''); return !v ? '' : /^https?:\/\//.test(v) ? v.replace(/\/+$/, '') : `https://ntfy.sh/${v}`; };
+  const ntfySeq = (id) => `mifu-${id}`;
+  let ntfyEdit = false;
+  // opciones como parámetros de la URL: admiten tildes (las cabeceras HTTP no)
+  async function ntfyPost(base, body, opt = {}) {
+    const r = await fetch(`${base}?${new URLSearchParams(opt)}`, { method: 'POST', body });
+    if (!r.ok) throw new Error(`ntfy respondió ${r.status}`);
+  }
+  async function ntfySchedule(base, m, g) {
+    const t = T[m.h] || {}, a = T[m.a] || {}, comp = COMPS[m.c];
+    await ntfyPost(base, `${comp.name}${g.ch ? ` · canal ${g.ch}` : ''} · ${hm(g.begins)}`, {
+      'sequence-id': ntfySeq(m.id), at: String(g.begins),
+      title: `Empieza a grabarse ${t.s || t.n} – ${a.s || a.n}`,
+      tags: 'red_circle', click: location.origin + location.pathname,
+    });
+  }
+  // want: Map idPartido -> {begins, ch}; sent: { idPartido: begins } en este navegador
+  async function ntfySync(want) {
+    const base = ntfyUrl(); if (!base) return;
+    const sent = store.get('ntfySent', {}), now = Date.now();
+    for (const [id, g] of want) {
+      const at = g.begins * 1000;
+      if (at < now + 20e3 || at > now + NTFY_MAX || sent[id] === g.begins) continue;
+      try { await ntfySchedule(base, BY.get(id), g); sent[id] = g.begins; } catch { /* reintento en la próxima sincronización */ }
+    }
+    for (const id of Object.keys(sent)) {
+      if (sent[id] * 1000 < now) { delete sent[id]; continue; }
+      if (!want.has(id)) { try { await fetch(`${base}/${ntfySeq(id)}`, { method: 'DELETE' }); delete sent[id]; } catch { /* */ } }
+    }
+    store.set('ntfySent', sent);
+  }
+  // al cancelar desde aquí, borra el aviso aunque lo programara otro dispositivo
+  function ntfyDrop(id) {
+    const base = ntfyUrl(); if (!base) return;
+    fetch(`${base}/${ntfySeq(id)}`, { method: 'DELETE' }).catch(() => {});
+    const sent = store.get('ntfySent', {}); delete sent[id]; store.set('ntfySent', sent);
+  }
+  function ntfyRender() {
+    const box = $('#ntfyBox'); if (!box) return;
+    if (!window.MiFuPlex?.connected()) { box.innerHTML = ''; return; }
+    const v = store.get('ntfy', '');
+    if (ntfyEdit) {
+      const sug = v || `mifu-${Array.from(crypto.getRandomValues(new Uint8Array(14)), (b) => (b % 36).toString(36)).join('')}`;
+      box.innerHTML = `<div class="ntfy-form"><label for="ntfyIn">Tema de ntfy</label>
+        <input id="ntfyIn" value="${esc(sug)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <small>Suscríbete a este tema en tu app de ntfy (servidor ntfy.sh). Usa un nombre difícil de adivinar: quien lo sepa puede leer los avisos. Si tienes tu propio servidor, pega la URL completa del tema.</small>
+        <div class="ntfy-acts"><button class="plex-btn" data-ntfy="save">Guardar y enviar prueba</button><button class="plex-btn ghost" data-ntfy="close">Cancelar</button></div></div>`;
+      return;
+    }
+    box.innerHTML = v
+      ? `<div class="ntfy-on"><span>🔔 Avisos de grabación en ntfy · <b>${esc(v.replace(/^https?:\/\//, ''))}</b></span><span class="ntfy-links"><button class="plex-link" data-ntfy="test">Probar</button><button class="plex-link" data-ntfy="edit">Cambiar</button><button class="plex-link" data-ntfy="off">Quitar</button></span></div>`
+      : `<button class="plex-link" data-ntfy="edit">🔔 Avisarme en ntfy cuando empiece a grabar</button>`;
+  }
+  async function ntfyAction(act) {
+    try {
+      if (act === 'edit') { ntfyEdit = true; ntfyRender(); $('#ntfyIn')?.focus(); return; }
+      if (act === 'close') { ntfyEdit = false; return ntfyRender(); }
+      if (act === 'off') {
+        const base = ntfyUrl(), sent = store.get('ntfySent', {});
+        await Promise.all(Object.keys(sent).map((id) => fetch(`${base}/${ntfySeq(id)}`, { method: 'DELETE' }).catch(() => {})));
+        store.set('ntfySent', {}); store.set('ntfy', ''); toast('Avisos de ntfy quitados'); return ntfyRender();
+      }
+      if (act === 'save') {
+        const v = ($('#ntfyIn')?.value || '').trim();
+        if (!/^https?:\/\/\S+\/[\w-]{1,64}$/.test(v) && !/^[\w-]{1,64}$/.test(v)) { toast('Tema no válido: solo letras, números, - y _'); return; }
+        if (v !== store.get('ntfy', '')) await ntfySync(new Map()); // borra los avisos pendientes del tema anterior
+        store.set('ntfy', v); ntfyEdit = false; ntfyRender();
+        act = 'test';
+      }
+      if (act === 'test') {
+        await ntfyPost(ntfyUrl(), 'Así te llegará el aviso cuando empiece a grabarse un partido.', { title: 'MiFU: avisos activados', tags: 'white_check_mark' });
+        toast('Aviso de prueba enviado');
+        plexSync();
+      }
+    } catch { toast('No he podido contactar con ntfy'); }
+  }
   // lee de Plex qué partidos tienen grabación (de cualquier dispositivo) y pinta el punto rojo
   let syncing = false;
   async function plexSync() {
     const P = window.MiFuPlex; if (!P || !P.connected() || syncing) return;
+    const want = new Map();
     syncing = true;
     try {
       const grabs = await P.scheduled();
@@ -819,9 +901,11 @@
         const teams = { h: teamNames(m.h), a: teamNames(m.a) };
         const g = grabs.find((x) => Math.abs(x.begins * 1000 - k) < 2 * 36e5 && P.sameMatch(x.title, teams));
         if (g) REC.set(m.id, g.status);
+        if (g && g.begins * 1000 > now && !want.has(m.id)) want.set(m.id, g);
       }
       const changed = [...new Set([...before.keys(), ...REC.keys()])].filter((id) => before.get(id) !== REC.get(id));
       if (changed.length) { patch(changed); renderHero(); }
+      await ntfySync(want);
     } catch { /* sin conexión con Plex: no pasa nada */ } finally { syncing = false; }
   }
   function openCalSheet() {
@@ -933,6 +1017,8 @@
     document.addEventListener('click', (e) => {
       const px = e.target.closest('[data-plex]');
       if (px) { e.stopPropagation(); plexAction(px.dataset.plex); return; }
+      const nt = e.target.closest('[data-ntfy]');
+      if (nt) { e.stopPropagation(); ntfyAction(nt.dataset.ntfy); return; }
       const el = e.target.closest('[data-stats],[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');
       if (!el) return;
       if (el.id === 'themeBtn') { toggleTheme(); return; }
