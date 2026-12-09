@@ -979,3 +979,6 @@ body[data-view="stats"] #stripbar { display: none; }
 .lu-bc i { font: normal 600 12px var(--mono); color: var(--muted); display: inline-block; min-width: 24px; }
 [data-theme="light"] .lu-pitch { --pl: rgba(30,60,0,.14); background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, #fff), color-mix(in srgb, var(--accent) 7%, #fff)); }
 [data-theme="light"] .lu-dot { box-shadow: 0 0 0 1.5px rgba(0,0,0,.18), 0 2px 5px rgba(0,0,0,.15); }
+
+/* partido ya jugado: dónde se emitió, en una línea */
+.sd-aired { text-align: center; color: var(--muted); font-size: 12px; margin-top: 4px; opacity: .8; }

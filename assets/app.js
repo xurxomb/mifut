@@ -681,6 +681,9 @@
     const benchOpen = refresh && !!$('#sdLineup .lu-bench')?.open;
     const t = T[m.h] || {}, a = T[m.a] || {}, comp = COMPS[m.c];
     const tv = tvList(m);
+    // partido ya jugado: el canal solo como dato, en una línea discreta
+    const past = phase(m) === 'ft';
+    const aired = [...new Set(tv.map((c) => c.n.replace(/ · .*/, '').replace(/\s+\d+$/, '').trim()))].join(' · ');
     const isShown = shown(m);
     const BRAND_NAME = { movistar: 'Movistar Plus+', dazn: 'DAZN', rtve: 'RTVE', orange: 'Orange TV', stream: 'Streaming', ott: 'Plataforma' };
     const chs = tv.length ? `<div class="chs-grid">${tv.map((c) => {
@@ -698,10 +701,11 @@
         <div class="hteam">${crest(m.a, 160)}<span>${esc(a.n)}</span></div>
       </div>
       <div class="sd-when">${cap(F.full.format(new Date(m.d)))}</div>
+      ${past && aired ? `<div class="sd-aired">Se emitió en ${esc(aired)}</div>` : ''}
       ${hasScore(m) && !isShown ? `<div class="sd-reveal"><button data-reveal="${m.id}">Ver resultado</button></div>` : ''}
       ${isShown && m.note ? `<div class="sd-note">${esc(m.note)}</div>` : ''}
       ${isShown ? eventsHtml(m) : ''}
-      <div class="sd-sec"><h3>Dónde verlo en España</h3><div class="chs">${chs}</div></div>
+      ${past ? '' : `<div class="sd-sec"><h3>Dónde verlo en España</h3><div class="chs">${chs}</div></div>`}
       ${['pre', 'delayed', 'live', 'ht', 'break', 'pens'].includes(phase(m)) && window.MiFuPlex ? `<div class="sd-sec"><h3>Grabar en Plex</h3><div class="plex" id="plexBox"></div></div>` : ''}
       <div class="sd-sec" id="sdLineup">${lineupHtml(m)}</div>
       <div class="sd-sec"><h3>Información</h3><div class="info">
