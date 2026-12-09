@@ -588,6 +588,23 @@
 
   // ---------- sheet ----------
   let sheetId = null, sheetMode = null;
+  // goles y expulsados (solo si el resultado está a la vista)
+  function eventsHtml(m) {
+    const ev = m.ev || [];
+    if (!ev.length) return (phase(m) === 'ft' && m.sc && m.sc[0] + m.sc[1] === 0) ? `<div class="sd-sec"><h3>Goles y expulsiones</h3><p class="ev-none">Sin goles</p></div>` : '';
+    const ICON = {
+      g: '<svg class="ev-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.4 2.5-1.3 4h-4.2l-1.3-4zM12 3v4.5M15.4 10l4.8-1.6M14.1 14l2.9 4.2M9.9 14l-2.9 4.2M8.6 10L3.8 8.4"/></svg>',
+      r: '<i class="ev-red"></i>',
+    };
+    const TAG = { p: ' <small>(pen.)</small>', og: ' <small>(p.p.)</small>' };
+    const rows = ev.map(([t, side, k, n]) => {
+      const ico = k === 'r' ? ICON.r : ICON.g;
+      const who = `<span class="ev-who">${ico}<span>${esc(n || '—')}${TAG[k] || ''}</span></span>`;
+      return `<li class="ev-${side}${k === 'r' ? ' is-red' : ''}">${side === 'h' ? who : '<span></span>'}<b>${esc(t)}</b>${side === 'a' ? who : '<span></span>'}</li>`;
+    }).join('');
+    const reds = ev.filter((e) => e[2] === 'r').length;
+    return `<div class="sd-sec"><h3>${reds ? 'Goles y expulsiones' : 'Goles'}</h3><ol class="evs">${rows}</ol></div>`;
+  }
   function openSheet(id, refresh = false) {
     const m = BY.get(id); if (!m) return;
     sheetId = id; sheetMode = 'match';
@@ -612,6 +629,7 @@
       <div class="sd-when">${cap(F.full.format(new Date(m.d)))}</div>
       ${hasScore(m) ? `<div class="sd-reveal"><button data-reveal="${m.id}" class="${isShown ? 'on' : ''}">${isShown ? 'Ocultar resultado' : 'Ver resultado'}</button></div>` : ''}
       ${isShown && m.note ? `<div class="sd-note">${esc(m.note)}</div>` : ''}
+      ${isShown ? eventsHtml(m) : ''}
       <div class="sd-sec"><h3>Dónde verlo en España</h3><div class="chs">${chs}</div></div>
       ${['pre', 'delayed', 'live', 'ht', 'break', 'pens'].includes(phase(m)) && window.MiFuPlex ? `<div class="sd-sec"><h3>Grabar en Plex</h3><div class="plex" id="plexBox"></div></div>` : ''}
       <div class="sd-sec"><h3>Información</h3><div class="info">
@@ -1078,7 +1096,13 @@
       renderAll();
     } catch { /* ignore */ }
   }
-  const pickLive = (p) => ({ st: p.st, sn: p.sn, clk: p.clk, sc: p.sc, pen: p.pen, note: p.note, _liveAt: p._liveAt });
+  const pickLive = (p) => ({ st: p.st, sn: p.sn, clk: p.clk, sc: p.sc, pen: p.pen, note: p.note, ev: p.ev, _liveAt: p._liveAt });
+  // mismo formato que el que genera scripts/build-data.mjs
+  const keyEvents = (details, homeId) => (details || []).filter((x) => !x.shootout && (x.scoringPlay || x.redCard)).map((x) => {
+    const who = (x.athletesInvolved || [])[0] || {};
+    const k = x.redCard && !x.scoringPlay ? 'r' : x.ownGoal ? 'og' : x.penaltyKick ? 'p' : 'g';
+    return [(x.clock && x.clock.displayValue) || '', String(x.team && x.team.id) === String(homeId) ? 'h' : 'a', k, who.displayName || who.shortName || ''];
+  });
 
   // ESPN en directo desde el navegador (CORS abierto)
   const etDay = (iso) => new Date(Date.parse(iso) - 5 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
@@ -1112,11 +1136,12 @@
             const upd = { st: ty.state, sn: (ty.name || '').replace('STATUS_', ''), clk: st.displayClock, _liveAt: Date.now() };
             if (ty.state !== 'pre') {
               upd.sc = [Number(H.score) || 0, Number(A.score) || 0];
+              upd.ev = keyEvents(c.details, H.team && H.team.id);
               if (H.shootoutScore != null || A.shootoutScore != null) upd.pen = [Number(H.shootoutScore) || 0, Number(A.shootoutScore) || 0];
             }
-            const before = `${m.st}|${m.sn}|${m.clk}|${m.sc}`;
+            const before = `${m.st}|${m.sn}|${m.clk}|${m.sc}|${(m.ev || []).length}`;
             Object.assign(m, upd);
-            if (before !== `${m.st}|${m.sn}|${m.clk}|${m.sc}`) changed.push(m.id);
+            if (before !== `${m.st}|${m.sn}|${m.clk}|${m.sc}|${(m.ev || []).length}`) changed.push(m.id);
           }
         } catch { /* sin red: reintento luego */ }
       }));

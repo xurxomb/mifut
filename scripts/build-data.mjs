@@ -132,6 +132,15 @@ function statusOf(st) {
   return { st: t.state || 'pre', sn: (t.name || '').replace('STATUS_', ''), clk: st && st.displayClock, per: st && st.period };
 }
 
+// goles y expulsiones: [minuto, 'h'|'a', 'g' gol | 'p' penalti | 'og' en propia | 'r' roja, jugador]
+function keyEvents(details, homeId) {
+  return (details || []).filter((x) => !x.shootout && (x.scoringPlay || x.redCard)).map((x) => {
+    const who = (x.athletesInvolved || [])[0] || {};
+    const k = x.redCard && !x.scoringPlay ? 'r' : x.ownGoal ? 'og' : x.penaltyKick ? 'p' : 'g';
+    return [(x.clock && x.clock.displayValue) || '', String(x.team && x.team.id) === String(homeId) ? 'h' : 'a', k, who.displayName || who.shortName || ''];
+  });
+}
+
 async function loadEspn(comp) {
   const events = new Map();
   let league = null;
@@ -165,6 +174,8 @@ async function loadEspn(comp) {
       if (H.shootoutScore != null || A.shootoutScore != null) m.pen = [Number(H.shootoutScore) || 0, Number(A.shootoutScore) || 0];
       const sp = translateNote(noteRaw);
       if (sp) m.note = sp;
+      const ev = keyEvents(c.details, H.team && H.team.id);
+      if (ev.length) m.ev = ev;
     }
     return m;
   });

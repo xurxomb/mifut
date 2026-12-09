@@ -926,3 +926,18 @@ body[data-view="stats"] #stripbar { display: none; }
 /* modo claro: botones de la cabecera perfilados en oscuro para que se vean */
 [data-theme="light"] .reveal, [data-theme="light"] .theme-btn { background: #fff; border: 1.5px solid #14180c; color: #14180c; }
 [data-theme="light"] .reveal[aria-pressed="true"] { background: var(--accent); border-color: #14180c; color: #fff; }
+
+/* ---------- ficha: goles y expulsados ---------- */
+.evs { list-style: none; margin: 0; padding: 4px 0; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
+.evs li { display: grid; grid-template-columns: 1fr 44px 1fr; align-items: center; gap: 6px; padding: 7px 12px; font-size: 14px; }
+.evs li + li { border-top: 1px solid var(--line); }
+.evs b { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ev-who { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; }
+.ev-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-who small { font-weight: 500; color: var(--muted); }
+.ev-h .ev-who { justify-content: flex-end; flex-direction: row-reverse; text-align: right; justify-self: end; }
+.ev-a .ev-who { justify-self: start; }
+.ev-ball { width: 15px; height: 15px; flex: none; stroke-width: 1.6; color: var(--text); }
+.ev-red { width: 10px; height: 14px; flex: none; border-radius: 2px; background: #ff3b47; transform: rotate(8deg); box-shadow: 0 1px 4px rgba(255, 59, 71, .4); }
+.evs li.is-red .ev-who > span { color: #ff6b74; }
+.ev-none { margin: 0; color: var(--muted); font-size: 14px; }
