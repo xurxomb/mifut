@@ -914,64 +914,79 @@
   }
 
   // ---------- arrastrar hacia abajo para recargar ----------
-  // El contenido baja con el dedo y en el hueco aparece una gota que se estira;
-  // al pasar el punto de recarga la gota se recoge en un círculo que gira mientras se actualiza.
+  // Estilo "Dynamic Island": de la isla (o del borde superior si no hay) sale una gota negra
+  // que se estira; al soltar se separa en un círculo con el indicador de carga y al terminar
+  // vuelve a subir y se funde con la isla. El contenido baja un poco con el dedo.
   function pullToRefresh() {
+    const NS = 'http://www.w3.org/2000/svg';
     const ind = document.createElement('div');
     ind.className = 'ptr'; ind.setAttribute('aria-hidden', 'true');
-    ind.innerHTML = `<svg viewBox="0 0 80 140"><path class="drop"/><g class="ico"><path d="M46.5 22a6.5 6.5 0 1 1-1.9-4.6"/><path d="M46.8 15.2v3.6h-3.6"/></g><circle class="spin" cx="40" cy="22" r="7.5" pathLength="100"/></svg>`;
+    const ticks = Array.from({ length: 8 }, (_, i) => `<line x1="0" y1="-7.5" x2="0" y2="-4" transform="rotate(${i * 45})" opacity="${(0.25 + 0.75 * (i / 7)).toFixed(2)}"/>`).join('');
+    ind.innerHTML = `<svg xmlns="${NS}"><g class="blob"><path/><path/></g><g class="spinner"><g class="ticks">${ticks}</g></g></svg>`;
     document.body.appendChild(ind);
-    const drop = $('.drop', ind), ico = $('.ico', ind);
+    const svg = $('svg', ind), blob = $('.blob', ind), spin = $('.spinner', ind);
     const root = document.documentElement;
-    const TRIGGER = 92, MAX = 150, HOLD = 52, CX = 40, CY = 22;
-    let y0 = null, x0 = 0, off = 0, active = false, busy = false;
-    const setOff = (v, anim = false) => {
-      root.classList.toggle('ptr-anim', anim);
+    const R = 17, H = 220;
+    let W = innerWidth, AY = 0;
+    // ¿dónde termina la isla? safe-area 59–62 px en iPhone con Dynamic Island (isla de 37 px a 11–14 px del borde)
+    const measure = () => {
+      W = innerWidth; svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      const pr = document.createElement('div');
+      pr.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top,0px);visibility:hidden';
+      document.body.appendChild(pr); const st = pr.getBoundingClientRect().height; pr.remove();
+      const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+      AY = standalone && st >= 50 ? st - 11 : standalone && st > 20 ? st - 14 : 0;
+      if (/[?&]island\b/.test(location.search)) AY = 48; // para previsualizar en el ordenador
+    };
+    measure(); addEventListener('resize', measure);
+    // forma: círculo + cuello con curvas que arranca justo por encima del borde de la isla (queda tapado)
+    const [pCircle, pNeck] = [...ind.querySelectorAll('.blob path')];
+    const shape = (cy, r, neck) => {
+      const cx = W / 2, top = AY - 1.5;
+      pCircle.setAttribute('d', `M${cx - r},${cy} a${r},${r} 0 1,0 ${2 * r},0 a${r},${r} 0 1,0 ${-2 * r},0 Z`);
+      if (neck > 0.3 && cy - r * 0.4 > top) {
+        const nw = neck, fil = 5 + nw * 0.9;
+        const yb = Math.max(top + fil, cy - r * 0.55);
+        pNeck.setAttribute('d', `M${cx - nw - fil},${top} Q${cx - nw},${top} ${cx - nw},${Math.min(top + fil, yb)}
+          C${cx - nw},${(top + yb) / 2} ${cx - r * 0.8},${yb - 2} ${cx - r * 0.86},${yb + 2}
+          L${cx - r * 0.6},${cy} L${cx + r * 0.6},${cy} L${cx + r * 0.86},${yb + 2}
+          C${cx + r * 0.8},${yb - 2} ${cx + nw},${(top + yb) / 2} ${cx + nw},${Math.min(top + fil, yb)}
+          Q${cx + nw},${top} ${cx + nw + fil},${top} Z`);
+      } else pNeck.setAttribute('d', '');
+      spin.setAttribute('transform', `translate(${cx},${cy})`);
+    };
+    // s = cuánto ha bajado la gota desde dentro de la isla
+    const S_MAX = 82, S_TRIG = 64, HOLD_S = 2 * R + 12;
+    const geo = (s) => {
+      const cy = AY - R + s;
+      const gap = cy - R - AY;                    // separación entre isla y círculo
+      const neck = gap <= 0 ? R * 0.8 : Math.max(2.6, R * 0.8 - gap * 0.4); // fino pero unido hasta soltar
+      const r = R * (0.72 + 0.28 * Math.min(1, s / (2 * R)));
+      return [cy, r, neck];
+    };
+    let y0 = null, x0 = 0, off = 0, sNow = 0, active = false, busy = false;
+    const setContent = (v, anim) => {
+      root.classList.toggle('ptr-anim', !!anim);
       if (v > 0) root.classList.add('ptr-on');
       root.style.setProperty('--ptr', v.toFixed(1) + 'px');
-      ind.style.opacity = v > 6 ? '1' : '0';
     };
-    // gota: círculo arriba + círculo menor abajo unidos por curvas (se estrecha en el centro)
-    const shape = (stretch) => {
-      const k = Math.min(stretch / 46, 1);
-      const r1 = 14 - 1.5 * k, r2 = 14 - 6 * k, y2 = CY + stretch;
-      if (stretch < 0.5) return `M${CX - r1},${CY} a${r1},${r1} 0 1,0 ${2 * r1},0 a${r1},${r1} 0 1,0 ${-2 * r1},0 Z`;
-      const n = (r1 + r2) / 2 * (1 - 0.28 * k); // cintura
-      const mid = (CY + y2) / 2;
-      return `M${CX - r1},${CY} A${r1},${r1} 0 0,1 ${CX + r1},${CY}
-        C${CX + r1},${CY + r1 * 0.9} ${CX + n},${mid - 4} ${CX + n},${mid}
-        S${CX + r2},${y2 - r2 * 0.9} ${CX + r2},${y2}
-        A${r2},${r2} 0 0,1 ${CX - r2},${y2}
-        C${CX - r2},${y2 - r2 * 0.9} ${CX - n},${mid + 4} ${CX - n},${mid}
-        S${CX - r1},${CY + r1 * 0.9} ${CX - r1},${CY} Z`;
-    };
-    const paint = () => {
-      const stretch = Math.min(Math.max(0, off - 46) * 0.6, 46);
-      drop.setAttribute('d', shape(stretch));
-      ico.style.transform = `rotate(${Math.min(off / TRIGGER, 1) * 300}deg)`;
-      ind.style.setProperty('--top-off', off.toFixed(1) + 'px');
-      setOff(off);
-    };
-    const spring = (from, to, ms, fn) => new Promise((res) => {
+    const tween = (from, to, ms, fn, ease = (k) => 1 - Math.pow(1 - k, 3)) => new Promise((res) => {
       const st = performance.now();
-      const tick = (now) => {
-        const k = Math.min((now - st) / ms, 1);
-        const e = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2); // easeOutBack
-        fn(from + (to - from) * e);
-        if (k < 1) requestAnimationFrame(tick); else res();
-      };
+      const tick = (now) => { const k = Math.min((now - st) / ms, 1); fn(from + (to - from) * ease(k)); if (k < 1) requestAnimationFrame(tick); else res(); };
       requestAnimationFrame(tick);
     });
+    const back = (k) => 1 + 2.4 * Math.pow(k - 1, 3) + 1.4 * Math.pow(k - 1, 2);
+    const draw = (s) => { sNow = s; const [cy, r, n] = geo(s); shape(cy, r, n); ind.style.opacity = s > 1 ? '1' : '0'; };
     async function refresh() {
       busy = true;
       if (navigator.vibrate) navigator.vibrate(10);
-      // la gota se recoge (rebote) y el contenido queda a la altura del círculo
-      const s0 = Math.min(Math.max(0, off - 46) * 0.6, 46);
-      ind.classList.add('snap');
-      spring(s0, 0, 360, (v) => drop.setAttribute('d', shape(Math.max(0, v))));
-      off = HOLD; setOff(HOLD, true); ind.style.setProperty('--top-off', HOLD + 'px');
-      ind.classList.add('spinning');
-      const minShow = new Promise((r) => setTimeout(r, 800));
+      // la gota se suelta: el cuello desaparece y el círculo se queda flotando bajo la isla
+      const s0 = sNow;
+      const p1 = tween(s0, HOLD_S, 420, (s) => { const [cy] = geo(s); shape(cy, R, 0); sNow = s; }, back);
+      setContent(24, true);
+      ind.classList.add('loading');
+      await p1;
+      const minShow = new Promise((r) => setTimeout(r, 700));
       let hard = false;
       try {
         // ¿hay una versión nueva de la app? entonces sí, recarga completa
@@ -989,11 +1004,13 @@
         await minShow;
         renderAll(); pollLive(true); plexSync();
       } catch { ok = false; await minShow; }
-      ind.classList.remove('spinning'); ind.classList.add('done');
-      await new Promise((r) => setTimeout(r, 160));
-      off = 0; setOff(0, true); ind.style.setProperty('--top-off', '0px');
+      ind.classList.remove('loading');
+      // vuelve a subir y se funde con la isla
+      setContent(0, true);
+      await tween(HOLD_S, 0, 380, (s) => { const [cy, r, n] = geo(s); shape(cy, Math.max(r, R * 0.8), s < 2 * R ? n : 0); sNow = s; }, (k) => k * k * (3 - 2 * k));
+      ind.style.opacity = '0';
       toast(ok ? 'Actualizado' : 'Sin conexión: no se pudo actualizar');
-      setTimeout(() => { ind.classList.remove('snap', 'done'); root.classList.remove('ptr-anim', 'ptr-on'); busy = false; }, 400);
+      setTimeout(() => { root.classList.remove('ptr-anim', 'ptr-on'); busy = false; }, 120);
     }
     addEventListener('touchstart', (e) => {
       if (busy || e.touches.length > 1 || !$('#sheet').hidden || window.scrollY > 2) { y0 = null; return; }
@@ -1009,21 +1026,27 @@
         if (window.scrollY > 2) { y0 = null; return; }
         active = true; root.classList.remove('ptr-anim');
       }
-      if (e.cancelable) e.preventDefault(); // sin el rebote nativo: lo que se mueve es el contenido
+      if (e.cancelable) e.preventDefault(); // sin el rebote nativo
       const d = Math.max(0, dy - 8);
-      off = Math.min(MAX, d < 60 ? d * 0.8 : 48 + (d - 60) * 0.45); // resistencia creciente
-      const was = off >= TRIGGER - 1e-6 && ind.classList.contains('armed');
-      ind.classList.toggle('armed', off >= TRIGGER);
-      if (!was && off >= TRIGGER && navigator.vibrate) navigator.vibrate(6);
-      paint();
+      off = d < 90 ? d : 90 + (d - 90) * 0.4;   // resistencia
+      const s = Math.min(S_MAX, off * 0.78);
+      const armed = s >= S_TRIG;
+      if (armed && !ind.classList.contains('armed') && navigator.vibrate) navigator.vibrate(6);
+      ind.classList.toggle('armed', armed);
+      draw(s);
+      setContent(Math.min(off * 0.45, 60));
     }, { passive: false });
     const end = () => {
       if (y0 == null) return;
       y0 = null;
       if (!active) return;
       active = false;
-      if (off >= TRIGGER) { ind.classList.remove('armed'); refresh(); }
-      else { off = 0; setOff(0, true); ind.style.setProperty('--top-off', '0px'); drop.setAttribute('d', shape(0)); setTimeout(() => { if (!active && !busy) root.classList.remove('ptr-anim', 'ptr-on'); }, 400); }
+      const armed = ind.classList.contains('armed');
+      ind.classList.remove('armed');
+      if (armed) { refresh(); return; }
+      busy = true;
+      setContent(0, true);
+      tween(sNow, 0, 320, draw).then(() => { ind.style.opacity = '0'; root.classList.remove('ptr-anim', 'ptr-on'); busy = false; });
     };
     addEventListener('touchend', end, { passive: true });
     addEventListener('touchcancel', end, { passive: true });
