@@ -38,7 +38,7 @@ jobs:
       - name: Preparar sitio
         run: |
           mkdir _site
-          cp -r index.html manifest.webmanifest assets data _site/
+          cp -r index.html manifest.webmanifest sw.js assets data _site/
           rm -f _site/data/_test.json
           V="${GITHUB_SHA::8}"
           sed -i "s#assets/styles.css#assets/styles.css?v=$V#; s#assets/app.js#assets/app.js?v=$V#" _site/index.html
