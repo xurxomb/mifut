@@ -547,7 +547,9 @@
     }
   }
   function renderFoot() {
-    const html = `<span class="upd"><i></i>Datos ${relTime(DATA.updated)}</span><br>
+    const badgeAsk = canBadge && window.Notification && Notification.permission === 'default'
+      ? `<br><button class="foot-link" data-badge>🔢 Mostrar en el icono cuántos partidos tuyos hay hoy</button>` : '';
+    const html = `<span class="upd${OFFLINE ? ' off' : ''}"><i></i>${OFFLINE ? 'Sin conexión · datos guardados ' : 'Datos '}${relTime(DATA.updated)}</span>${badgeAsk}<br>
       Temporada ${esc(DATA.season)} · Horario de España peninsular<br>
       Datos: ESPN · TV: futbolenlatv.es · Jornadas: openfootball<br>
       Atajos: <span class="kbd">R</span> resultados · <span class="kbd">←</span><span class="kbd">→</span> navegar`;
@@ -555,9 +557,25 @@
     $('#footMain').innerHTML = html;
   }
 
+  // ---------- número en el icono: partidos de tus equipos que quedan hoy ----------
+  // En iPhone solo con la app añadida a la pantalla de inicio y permiso de avisos.
+  // Se actualiza cada vez que abres o vuelves a la app.
+  const canBadge = 'setAppBadge' in navigator;
+  function updateBadge() {
+    if (!canBadge || !M.length) return;
+    const today = todayKey();
+    const n = M.filter((m) => m._day === today && (FAV.includes(m.h) || FAV.includes(m.a)) && ['pre', 'delayed', 'live', 'ht', 'break', 'pens'].includes(phase(m))).length;
+    (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  }
+  async function askBadge() {
+    try { await Notification.requestPermission(); } catch { /* */ }
+    if (Notification.permission === 'granted') { updateBadge(); toast('Listo: verás el número en el icono'); } else toast('Sin permiso de avisos no se puede poner el número');
+    renderFoot();
+  }
+
   function renderAll({ animate = false, dir = 1, scroll = 'instant' } = {}) {
     document.body.dataset.view = S.view;
-    renderSeg(); renderComps(); renderStrip(scroll); renderSide(); renderHero(); renderFoot();
+    renderSeg(); renderComps(); renderStrip(scroll); renderSide(); renderHero(); renderFoot(); updateBadge();
     if (animate) vt(renderList, dir); else renderList();
   }
 
@@ -707,6 +725,7 @@
       ${isShown ? eventsHtml(m) : ''}
       ${past ? '' : `<div class="sd-sec"><h3>Dónde verlo en España</h3><div class="chs">${chs}</div></div>`}
       ${['pre', 'delayed', 'live', 'ht', 'break', 'pens'].includes(phase(m)) && window.MiFuPlex ? `<div class="sd-sec"><h3>Grabar en Plex</h3><div class="plex" id="plexBox"></div><div class="ntfy" id="ntfyBox"></div></div>` : ''}
+      ${past && window.MiFuPlex?.connected() && Date.now() - Date.parse(m.d) < 120 * 864e5 ? `<div class="sd-sec" id="recSec"><h3>Grabación en Plex</h3><div class="plex" id="plexRecBox"><p class="plex-tx"><span class="plex-spin"></span>Buscando la grabación…</p></div></div>` : ''}
       <div class="sd-sec" id="sdLineup">${lineupHtml(m)}</div>
       <div class="sd-sec"><h3>Información</h3><div class="info">
         <div><small>Competición</small><b>${esc(comp.name)}</b></div>
@@ -717,6 +736,7 @@
     if (benchOpen) $('#sdLineup .lu-bench').open = true;
     if (!refresh) showSheet();
     if ($('#plexBox')) plexRender(m);
+    if ($('#plexRecBox')) recRender(m);
     loadLineup(m);
   }
 
@@ -805,6 +825,43 @@
       plexRender(m, e.message || 'Algo ha fallado con Plex');
     }
   }
+  // ---------- Plex: ¿se grabó bien el partido? ----------
+  const durTxt = (s) => { const h = Math.floor(s / 3600), mi = Math.round((s % 3600) / 60); return h ? `${h} h ${String(mi).padStart(2, '0')} min` : `${mi} min`; };
+  // Cubre el partido si empieza antes del pitido (con 5 min de tolerancia) y dura al menos hasta el minuto 112.
+  // No mira la prórroga a propósito: avisar de que falta la prórroga sería un spoiler.
+  const recCovers = (m, r) => { const k = Date.parse(m.d) / 1000; return r.begins <= k + 300 && r.begins + r.dur >= k + 112 * 60; };
+  function recCard(m, r) {
+    const k = Date.parse(m.d) / 1000, end = r.begins + r.dur;
+    const meta = `Canal ${esc(r.ch)} · ${hm(r.begins)}–${hm(end)} · ${durTxt(r.dur)}${r.viewed ? ' · visto' : r.offset > 60 ? ` · lo dejaste en el ${Math.round(r.offset / 60)}'` : ''}`;
+    const notes = [];
+    if (r.begins > k + 300) notes.push(`Empezó a grabar a las ${hm(r.begins)}: falta el principio.`);
+    else if (end < k + 112 * 60) notes.push(`Se cortó a las ${hm(end)}: falta el final del partido.`);
+    let cls = '', head;
+    if (r.status && r.status !== 'complete') head = '● Grabando ahora';
+    else if (r.review && !r.review.ok) { cls = 'plex-bad'; head = '⚠ Grabación con fallos'; notes.unshift(r.review.text); }
+    else if (notes.length) { cls = 'plex-bad'; head = '⚠ Grabación incompleta'; }
+    else if (r.review) { cls = 'rec-good'; head = '✓ Grabación correcta'; notes.unshift(r.review.text); }
+    else head = 'Grabado · pendiente de revisar';
+    return `<div class="plex-ok ${cls}"><b>${head}</b>${notes.map((n) => `<span>${esc(n)}</span>`).join('')}<small>${meta}</small></div>`;
+  }
+  async function recRender(m) {
+    const box = $('#plexRecBox'); if (!box) return;
+    const P = window.MiFuPlex;
+    let r;
+    try { r = await P.recordingOf(m, { h: teamNames(m.h), a: teamNames(m.a) }); } catch (e) {
+      if (sheetId === m.id && $('#plexRecBox')) $('#plexRecBox').innerHTML = `<p class="plex-tx">${esc(e.message || 'No llego a Plex')}</p>`;
+      return;
+    }
+    if (sheetId !== m.id || !$('#plexRecBox')) return;
+    const asked = P.recs()[m.id];
+    if (!r) {
+      if (!asked) { $('#recSec')?.remove(); return; }
+      $('#plexRecBox').innerHTML = `<div class="plex-ok plex-bad"><b>✕ No se ha grabado</b><span>Estaba programado en el canal ${esc(asked.ch)}, pero en Plex no hay ningún archivo de este partido.</span><small>Revisa el registro de Plex o la vigilancia del Mac.</small></div>`;
+      return;
+    }
+    $('#plexRecBox').innerHTML = recCard(m, r) + `<a class="plex-btn rec-play" href="${esc(r.url)}" target="_blank" rel="noopener">▶ Ver en Plex</a>`;
+  }
+
   // ---------- avisos en ntfy cuando empieza una grabación ----------
   // Se programan en ntfy (máx. 3 días antes) con un id por partido: si la grabación
   // se cancela o cambia de hora, el aviso se borra o se reemplaza.
@@ -1017,6 +1074,7 @@
     document.addEventListener('click', (e) => {
       const px = e.target.closest('[data-plex]');
       if (px) { e.stopPropagation(); plexAction(px.dataset.plex); return; }
+      if (e.target.closest('[data-badge]')) { askBadge(); return; }
       const nt = e.target.closest('[data-ntfy]');
       if (nt) { e.stopPropagation(); ntfyAction(nt.dataset.ntfy); return; }
       const el = e.target.closest('[data-stats],[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');
@@ -1092,7 +1150,7 @@
       if (dy > 110) { closeSheet(); setTimeout(() => { panel.style.transform = ''; panel.style.transition = ''; }, 300); }
       else { panel.style.transform = ''; setTimeout(() => { panel.style.transition = ''; }, 260); }
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollLive(true); maybeReload(); plexSync(); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollLive(true); maybeReload(); plexSync(); updateBadge(); } });
   }
 
   // ---------- arrastrar hacia abajo para recargar ----------
@@ -1244,9 +1302,12 @@
     const src = new URLSearchParams(location.search).get('src') || 'data/matches.json';
     const r = await fetch(`${src}?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' });
     if (!r.ok) throw new Error('No se pudieron cargar los datos');
+    const was = OFFLINE; OFFLINE = r.headers.get('X-MiFU-Offline') === '1';
+    if (OFFLINE && !was) setTimeout(() => toast('Sin conexión: te enseño los últimos datos guardados'), 600);
     return r.json();
   }
   let lastLoad = Date.now();
+  let OFFLINE = false;
   async function maybeReload() {
     if (Date.now() - lastLoad < 8 * 60e3) return;
     try {
@@ -1310,7 +1371,7 @@
         } catch { /* sin red: reintento luego */ }
       }));
       if (changed.length) {
-        renderHero();
+        renderHero(); updateBadge();
         patch(changed);
         if (sheetId && changed.includes(sheetId)) openSheet(sheetId, true);
         renderComps(); updateStripLive();
@@ -1355,6 +1416,7 @@
     addEventListener('load', () => renderStrip());
     pollLive();
     plexSync();
+    if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('src')) navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   boot();
 })();

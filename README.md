@@ -10,6 +10,9 @@ Web app personal con los partidos de **LaLiga**, **Champions League**, **Copa de
 - **Clasificación** al final de LaLiga y Champions (con zonas y últimos 5 partidos). Oculta por defecto, porque delata resultados: se abre con «Ver clasificación» o con el botón Resultados.
 - **Ficha del partido**: canales con número de dial (Movistar / Orange), estadio y ronda.
 - Instalable en el móvil (Compartir → Añadir a pantalla de inicio).
+- **Sin conexión**: abre al instante con los últimos datos guardados (aviso «Sin conexión» en el pie).
+- **Número en el icono** (iPhone con la app instalada): partidos de tus equipos que quedan hoy. Se activa desde el pie de la página.
+- **Grabación en Plex** en la ficha de los partidos jugados: si se grabó, desde qué hora hasta cuál, si cubre el partido y la revisión del archivo (cortes, bucles, audio) que hace el revisor del Mac.
 
 ## Cómo funciona
 

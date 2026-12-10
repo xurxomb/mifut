@@ -68,7 +68,7 @@
           const dvr = dvrs.MediaContainer?.Dvr?.[0];
           if (!dvr) continue;
           set('server', s.clientIdentifier);
-          srvCache = { uri: c.uri, token: s.accessToken, name: s.name, epg: dvr.epgIdentifier, relay: c.relay };
+          srvCache = { uri: c.uri, token: s.accessToken, name: s.name, epg: dvr.epgIdentifier, relay: c.relay, id: s.clientIdentifier };
           return srvCache;
         } catch { /* probamos la siguiente conexión */ }
       }
@@ -205,9 +205,46 @@
     }
     return out;
   }
+  // ---------- grabaciones ya hechas (biblioteca de Plex) ----------
+  // La revisión la escribe el revisor del Mac en la primera línea de la descripción:
+  //   «✅ Grabación revisada: …»  o  «⚠️ Grabación con fallos: …»
+  const REVIEW = /^(✅|⚠️) Grabación (revisada|con fallos): ?(.*)$/m;
+  let libCache = null;
+  async function recordings({ fresh = false } = {}) {
+    if (libCache && !fresh && Date.now() - libCache.t < 60e3) return libCache.list;
+    const s = await server();
+    const secs = ((await api('/library/sections')).MediaContainer?.Directory || []).filter((d) => d.type === 'show');
+    const list = [];
+    for (const d of secs) {
+      const r = await api(`/library/sections/${d.key}/all?type=4&sort=addedAt:desc&X-Plex-Container-Start=0&X-Plex-Container-Size=300`);
+      for (const it of r.MediaContainer?.Metadata || []) {
+        const md = it.Media?.[0] || {}, part = md.Part?.[0] || {};
+        if (md.origin && md.origin !== 'dvr') continue;
+        const rv = REVIEW.exec(it.summary || '');
+        list.push({
+          rk: it.ratingKey, title: it.grandparentTitle || it.title || '', begins: Number(md.mediaGrabBeginsAt) || it.addedAt,
+          dur: Math.round((it.duration || md.duration || 0) / 1000), status: md.mediaGrabStatus || '', ch: md.channelIdentifier || '',
+          size: part.size || 0, viewed: !!it.viewCount, offset: Math.round((it.viewOffset || 0) / 1000), added: it.addedAt,
+          review: rv ? { ok: rv[1] === '✅', text: rv[3].trim() } : null,
+          url: `https://app.plex.tv/desktop/#!/server/${s.id}/details?key=${encodeURIComponent('/library/metadata/' + it.ratingKey)}`,
+        });
+      }
+    }
+    libCache = { t: Date.now(), list };
+    return list;
+  }
+  // la grabación de un partido: mismo título de equipos y empezó entre 3 h antes y 1 h después
+  async function recordingOf(match, teams) {
+    const k = Date.parse(match.d) / 1000;
+    const all = await recordings();
+    return all.filter((r) => r.begins > k - 3 * 3600 && r.begins < k + 3600 && sameMatch(r.title, teams))
+      .sort((a, b) => b.dur - a.dur)[0] || null;
+  }
+  async function remove(rk) { await api('/library/metadata/' + rk, { method: 'DELETE' }); libCache = null; }
+
   const sameMatch = (title, teams) => { const tt = toks(title); return teamScore(teams.h, tt) > 0 && teamScore(teams.a, tt) > 0; };
   const recs = () => get('recs') || {};
   const saveRec = (id, v) => { const r = recs(); if (v) r[id] = v; else delete r[id]; set('recs', r); };
 
-  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, marginFix, applyFix, scheduled, sameMatch, recs, saveRec };
+  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, marginFix, applyFix, scheduled, sameMatch, recs, saveRec, recordings, recordingOf, remove };
 })();

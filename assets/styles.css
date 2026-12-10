@@ -423,6 +423,9 @@ a { color: inherit; }
 .foot a { color: var(--muted); }
 .foot .upd { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .foot .upd i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.foot .upd.off { color: #e3a33a; }
+.foot .upd.off i { background: #e3a33a; box-shadow: 0 0 8px #e3a33a; }
+.foot-link { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .kbd { font: 600 10px var(--mono); padding: 1px 5px; border: 1px solid var(--line-2); border-radius: 5px; color: var(--muted); }
 
 /* ---------- sheet ---------- */
@@ -856,6 +859,9 @@ html.theme-fade *, html.theme-fade *::before { transition: background-color .45s
 @keyframes plexspin { to { transform: rotate(360deg); } }
 .plex-bad { background: color-mix(in srgb, var(--live) 12%, var(--surface)); border-color: color-mix(in srgb, var(--live) 45%, transparent); }
 .plex-bad b { color: var(--live); }
+.rec-good { background: color-mix(in srgb, var(--ok) 12%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.rec-good b { color: var(--ok); }
+.rec-play { display: grid; place-items: center; text-decoration: none; margin-top: 10px; }
 .rec-dot { display: block; width: 8px; height: 8px; margin: 5px auto 0; border-radius: 50%; background: #ff2d46; box-shadow: 0 0 0 3px color-mix(in srgb, #ff2d46 22%, transparent); }
 .rec-dot.on { animation: recpulse 1.2s ease-in-out infinite; }
 .rec-dot.err { background: #ff9f1a; box-shadow: 0 0 0 3px color-mix(in srgb, #ff9f1a 25%, transparent); }
