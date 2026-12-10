@@ -862,6 +862,79 @@
     $('#plexRecBox').innerHTML = recCard(m, r) + `<a class="plex-btn rec-play" href="${esc(r.url)}" target="_blank" rel="noopener">▶ Ver en Plex</a>`;
   }
 
+  // ---------- Grabaciones: biblioteca de partidos grabados ----------
+  const gb = (b) => (b / 1e9).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' GB';
+  const matchOfRec = (r) => M.find((m) => { const k = Date.parse(m.d) / 1000; return r.begins > k - 3 * 3600 && r.begins < k + 3600 && window.MiFuPlex.sameMatch(r.title, { h: teamNames(m.h), a: teamNames(m.a) }); });
+  const AUTODEL = [[0, 'Nunca'], [1, 'Al día siguiente'], [3, 'A los 3 días'], [7, 'A la semana']];
+  let recsList = [], recDelArm = null;
+  async function openRecsSheet(fresh = true) {
+    sheetMode = 'recs'; sheetId = null;
+    const body = $('#sheetBody');
+    if ($('#sheet').hidden) {
+      body.innerHTML = `<div class="sd-top"><span id="sheetTitle">Grabaciones</span></div><p class="plex-tx"><span class="plex-spin"></span>Leyendo tu biblioteca de Plex…</p>`;
+      showSheet();
+    }
+    try { recsList = (await window.MiFuPlex.recordings({ fresh })).slice().sort((a, b) => b.begins - a.begins); } catch (e) {
+      if (sheetMode === 'recs') body.innerHTML = `<div class="sd-top"><span id="sheetTitle">Grabaciones</span></div><p class="plex-tx">${esc(e.message || 'No llego a Plex')}</p>`;
+      return;
+    }
+    if (sheetMode === 'recs') renderRecs();
+  }
+  function renderRecs() {
+    const total = recsList.reduce((n, r) => n + r.size, 0), seen = recsList.filter((r) => r.viewed).length;
+    const ad = store.get('autoDel', 0);
+    const items = recsList.map((r) => {
+      const m = matchOfRec(r);
+      const t = m ? T[m.h] || {} : null, a = m ? T[m.a] || {} : null;
+      const name = m ? `${esc(t.s || t.n)} – ${esc(a.s || a.n)}` : esc(r.title);
+      const when = cap(F.full.format(new Date(r.begins * 1000))).replace(/,? \d{1,2}:\d{2}$/, '');
+      let st, cls;
+      if (r.status && r.status !== 'complete') { st = '● Grabando'; cls = 'live'; }
+      else if (r.review && !r.review.ok) { st = '⚠ Con fallos'; cls = 'bad'; }
+      else if (m && !recCovers(m, r)) { st = '⚠ Incompleta'; cls = 'bad'; }
+      else if (r.review) { st = '✓ Correcta'; cls = 'good'; }
+      else { st = 'Sin revisar'; cls = ''; }
+      const vw = r.viewed ? '<span class="rc-chip">Vista</span>' : r.offset > 60 ? `<span class="rc-chip">A medias · ${Math.round(r.offset / 60)}'</span>` : '';
+      const arm = recDelArm === r.rk;
+      return `<div class="rec-item${r.viewed ? ' seen' : ''}">
+        <div class="rc-crests">${m ? crest(m.h, 80) + crest(m.a, 80) : '<span class="rc-tv">📼</span>'}</div>
+        <div class="rc-main">
+          <b>${name}</b>
+          <small>${esc(when)} · ${hm(r.begins)}–${hm(r.begins + r.dur)} · ${durTxt(r.dur)} · ${gb(r.size)}</small>
+          <div class="rc-chips"><span class="rc-chip ${cls}">${st}</span>${vw}</div>
+          ${r.review && !r.review.ok ? `<small class="rc-why">${esc(r.review.text)}</small>` : ''}
+        </div>
+        <div class="rc-acts">
+          <a class="rc-btn play" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Ver en Plex">▶</a>
+          <button class="rc-btn del${arm ? ' armed' : ''}" data-recdel="${esc(r.rk)}" aria-label="Borrar grabación">${arm ? '¿Borrar?' : '🗑'}</button>
+        </div>
+      </div>`;
+    }).join('');
+    $('#sheetBody').innerHTML = `<div class="sd-top"><span id="sheetTitle">Grabaciones</span></div>
+      <p class="recs-sum">${recsList.length ? `${recsList.length} grabaci${recsList.length > 1 ? 'ones' : 'ón'} · ${gb(total)}${seen ? ` · ${seen} vista${seen > 1 ? 's' : ''}` : ''}` : 'No hay ninguna grabación.'}</p>
+      <div class="sd-sec"><h3>Borrar las ya vistas</h3><div class="seg-mini" role="radiogroup">${AUTODEL.map(([d, l]) => `<button role="radio" aria-checked="${ad === d}" data-autodel="${d}">${l}</button>`).join('')}</div>
+      <small class="recs-note">Se borran solas cuando abres MiFU, contando desde que terminaste de verlas.</small></div>
+      <div class="recs-list">${items}</div>`;
+  }
+  async function recDelete(rk) {
+    if (recDelArm !== rk) { recDelArm = rk; renderRecs(); setTimeout(() => { if (recDelArm === rk) { recDelArm = null; if (sheetMode === 'recs') renderRecs(); } }, 4000); return; }
+    recDelArm = null;
+    try { await window.MiFuPlex.remove(rk); toast('Grabación borrada'); } catch (e) { toast(e.status === 401 || e.status === 403 ? 'Plex no permite borrar: activa «Permitir borrar contenido» en los ajustes del servidor' : 'No se pudo borrar'); }
+    openRecsSheet(true);
+  }
+  // borrado automático de lo ya visto (si lo has activado)
+  let cleaning = false;
+  async function autoClean() {
+    const days = store.get('autoDel', 0); if (!days || cleaning) return;
+    cleaning = true;
+    try {
+      const old = (await window.MiFuPlex.recordings({ fresh: true })).filter((r) => r.viewed && r.lastViewed && Date.now() / 1000 - r.lastViewed > days * 86400);
+      let n = 0;
+      for (const r of old) { try { await window.MiFuPlex.remove(r.rk); n++; } catch { /* */ } }
+      if (n) toast(`Borrada${n > 1 ? 's' : ''} ${n} grabaci${n > 1 ? 'ones' : 'ón'} que ya habías visto`);
+    } catch { /* sin Plex: otra vez será */ } finally { cleaning = false; }
+  }
+
   // ---------- avisos en ntfy cuando empieza una grabación ----------
   // Se programan en ntfy (máx. 3 días antes) con un id por partido: si la grabación
   // se cancela o cambia de hora, el aviso se borra o se reemplaza.
@@ -945,7 +1018,9 @@
   // lee de Plex qué partidos tienen grabación (de cualquier dispositivo) y pinta el punto rojo
   let syncing = false;
   async function plexSync() {
-    const P = window.MiFuPlex; if (!P || !P.connected() || syncing) return;
+    const P = window.MiFuPlex;
+    const rb = $('#recsBtn'); if (rb) rb.hidden = !(P && P.connected());
+    if (!P || !P.connected() || syncing) return;
     const want = new Map();
     syncing = true;
     try {
@@ -963,6 +1038,7 @@
       const changed = [...new Set([...before.keys(), ...REC.keys()])].filter((id) => before.get(id) !== REC.get(id));
       if (changed.length) { patch(changed); renderHero(); }
       await ntfySync(want);
+      autoClean();
     } catch { /* sin conexión con Plex: no pasa nada */ } finally { syncing = false; }
   }
   function openCalSheet() {
@@ -1075,6 +1151,11 @@
       const px = e.target.closest('[data-plex]');
       if (px) { e.stopPropagation(); plexAction(px.dataset.plex); return; }
       if (e.target.closest('[data-badge]')) { askBadge(); return; }
+      if (e.target.closest('#recsBtn')) { recDelArm = null; openRecsSheet(); return; }
+      const rd = e.target.closest('[data-recdel]');
+      if (rd) { e.stopPropagation(); recDelete(rd.dataset.recdel); return; }
+      const adl = e.target.closest('[data-autodel]');
+      if (adl) { store.set('autoDel', Number(adl.dataset.autodel)); renderRecs(); toast(Number(adl.dataset.autodel) ? 'Las grabaciones vistas se borrarán solas' : 'No se borrará nada solo'); autoClean(); return; }
       const nt = e.target.closest('[data-ntfy]');
       if (nt) { e.stopPropagation(); ntfyAction(nt.dataset.ntfy); return; }
       const el = e.target.closest('[data-stats],[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');

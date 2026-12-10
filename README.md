@@ -12,6 +12,7 @@ Web app personal con los partidos de **LaLiga**, **Champions League**, **Copa de
 - Instalable en el móvil (Compartir → Añadir a pantalla de inicio).
 - **Sin conexión**: abre al instante con los últimos datos guardados (aviso «Sin conexión» en el pie).
 - **Número en el icono** (iPhone con la app instalada): partidos de tus equipos que quedan hoy. Se activa desde el pie de la página.
+- **Grabaciones** (botón de la cámara, con Plex conectado): todos los partidos grabados con su estado, si ya los viste, botón para verlos en Plex o borrarlos, y borrado automático de los ya vistos (al día siguiente, a los 3 días o a la semana).
 - **Grabación en Plex** en la ficha de los partidos jugados: si se grabó, desde qué hora hasta cuál, si cubre el partido y la revisión del archivo (cortes, bucles, audio) que hace el revisor del Mac.
 
 ## Cómo funciona

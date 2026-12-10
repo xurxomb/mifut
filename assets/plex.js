@@ -224,7 +224,7 @@
         list.push({
           rk: it.ratingKey, title: it.grandparentTitle || it.title || '', begins: Number(md.mediaGrabBeginsAt) || it.addedAt,
           dur: Math.round((it.duration || md.duration || 0) / 1000), status: md.mediaGrabStatus || '', ch: md.channelIdentifier || '',
-          size: part.size || 0, viewed: !!it.viewCount, offset: Math.round((it.viewOffset || 0) / 1000), added: it.addedAt,
+          size: part.size || 0, viewed: !!it.viewCount, lastViewed: it.lastViewedAt || 0, offset: Math.round((it.viewOffset || 0) / 1000), added: it.addedAt,
           review: rv ? { ok: rv[1] === '✅', text: rv[3].trim() } : null,
           url: `https://app.plex.tv/desktop/#!/server/${s.id}/details?key=${encodeURIComponent('/library/metadata/' + it.ratingKey)}`,
         });
