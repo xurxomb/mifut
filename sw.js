@@ -3,7 +3,7 @@
    · Scripts y estilos: también la red primero (así nunca mezcla versiones), con 4 s de espera máxima.
    · Iconos, logos, fuentes y escudos: lo guardado al instante y se actualiza por detrás.
    · ESPN en directo, Plex y ntfy no pasan por aquí. */
-const V = 'mifu-v2';
+const V = 'mifu-v3';
 const SHELL = ['./', 'assets/app.js', 'assets/plex.js', 'assets/styles.css', 'assets/icon.svg', 'assets/icon-180.png', 'manifest.webmanifest', 'data/matches.json'];
 
 self.addEventListener('install', (e) => {

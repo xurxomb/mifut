@@ -859,7 +859,7 @@
       $('#plexRecBox').innerHTML = `<div class="plex-ok plex-bad"><b>✕ No se ha grabado</b><span>Estaba programado en el canal ${esc(asked.ch)}, pero en Plex no hay ningún archivo de este partido.</span><small>Revisa el registro de Plex o la vigilancia del Mac.</small></div>`;
       return;
     }
-    $('#plexRecBox').innerHTML = recCard(m, r) + `<a class="plex-btn rec-play" href="${esc(r.url)}" target="_blank" rel="noopener">▶ Ver en Plex</a>`;
+    $('#plexRecBox').innerHTML = recCard(m, r) + `<a class="plex-btn rec-play" href="${esc(r.url)}" target="_blank" rel="noopener" data-play="${esc(r.rk)}" data-off="${r.viewed ? 0 : r.offset}">▶ Ver la grabación</a>`;
   }
 
   // ---------- Grabaciones: biblioteca de partidos grabados ----------
@@ -905,7 +905,7 @@
           ${r.review && !r.review.ok ? `<small class="rc-why">${esc(r.review.text)}</small>` : ''}
         </div>
         <div class="rc-acts">
-          <a class="rc-btn play" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="Ver en Plex">▶</a>
+          <a class="rc-btn play" href="${esc(r.url)}" target="_blank" rel="noopener" data-play="${esc(r.rk)}" data-off="${r.viewed ? 0 : r.offset}" aria-label="Ver la grabación">▶</a>
           <button class="rc-btn del${arm ? ' armed' : ''}" data-recdel="${esc(r.rk)}" aria-label="Borrar grabación">${arm ? '¿Borrar?' : '🗑'}</button>
         </div>
       </div>`;
@@ -1145,6 +1145,43 @@
     t.finished.finally(() => root.classList.remove('theme-vt'));
   }
 
+  // ---------- reproductor: la grabación se ve aquí mismo, sin pasar por la ficha de Plex ----------
+  // Si el navegador no sabe reproducir HLS (Chrome/Firefox de ordenador) se abre Plex como antes.
+  function playRec(a) {
+    const P = window.MiFuPlex, rk = a.dataset.play, off = Number(a.dataset.off) || 0;
+    if (!P.canHls()) return false;
+    const ov = document.createElement('div');
+    ov.className = 'player';
+    ov.innerHTML = `<video controls playsinline autoplay preload="auto"></video>
+      <button class="pl-x" aria-label="Cerrar">✕</button>
+      <p class="pl-msg" hidden>No se pudo reproducir aquí. <a href="${esc(a.href)}" target="_blank" rel="noopener">Abrir en Plex</a></p>`;
+    document.body.append(ov);
+    const v = ov.querySelector('video');
+    let st = null, sent = 0, done = false, moved = !(off > 60);
+    P.stream(rk).then((x) => {
+      if (done) return;
+      st = x; v.src = st.src;
+      v.play().catch(() => { /* si el navegador no deja arrancar solo, se pulsa play */ });
+    }).catch(() => { ov.querySelector('.pl-msg').hidden = false; });
+    const tick = (state) => { if (st && (v.currentTime > 1 || state === 'stopped')) P.progress(rk, st.sess, state, v.currentTime, v.duration || 0); };
+    v.addEventListener('loadedmetadata', () => { if (!moved) { moved = true; v.currentTime = Math.max(0, off - 5); } });
+    v.addEventListener('timeupdate', () => { if (Date.now() - sent > 10e3) { sent = Date.now(); tick('playing'); } });
+    v.addEventListener('pause', () => { if (!v.ended) tick('paused'); });
+    v.addEventListener('error', () => { ov.querySelector('.pl-msg').hidden = false; });
+    const close = () => {
+      if (done) return; done = true;
+      tick('stopped'); v.pause(); v.removeAttribute('src'); v.load(); ov.remove();
+      document.removeEventListener('keydown', esc_);
+      if (sheetMode === 'recs') setTimeout(() => openRecsSheet(true), 800);
+    };
+    const esc_ = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', esc_);
+    ov.querySelector('.pl-x').onclick = close;
+    v.addEventListener('ended', close);
+    v.addEventListener('webkitendfullscreen', () => { if (v.paused) close(); });   // iPhone: «Hecho» en pantalla completa
+    return true;
+  }
+
   // ---------- events ----------
   function bind() {
     document.addEventListener('click', (e) => {
@@ -1152,6 +1189,8 @@
       if (px) { e.stopPropagation(); plexAction(px.dataset.plex); return; }
       if (e.target.closest('[data-badge]')) { askBadge(); return; }
       if (e.target.closest('#recsBtn')) { recDelArm = null; openRecsSheet(); return; }
+      const pl = e.target.closest('[data-play]');
+      if (pl && playRec(pl)) { e.preventDefault(); e.stopPropagation(); return; }
       const rd = e.target.closest('[data-recdel]');
       if (rd) { e.stopPropagation(); recDelete(rd.dataset.recdel); return; }
       const adl = e.target.closest('[data-autodel]');

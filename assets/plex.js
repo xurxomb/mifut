@@ -240,11 +240,36 @@
     return all.filter((r) => r.begins > k - 3 * 3600 && r.begins < k + 3600 && sameMatch(r.title, teams))
       .sort((a, b) => b.dur - a.dur)[0] || null;
   }
+  // ---------- ver la grabación dentro de MiFU ----------
+  // Plex prepara un vídeo HLS (la imagen tal cual, el audio convertido) que el iPhone y Safari
+  // reproducen solos. Plex pide antes una «decisión» con la misma sesión; sin ella responde 400.
+  const canHls = () => !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl');
+  async function stream(rk) {
+    const s = await server();
+    const sess = (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now()).replace(/-/g, '');
+    const q = new URLSearchParams({
+      path: '/library/metadata/' + rk, protocol: 'hls', directPlay: 0, directStream: 1, directStreamAudio: 1, fastSeek: 1,
+      mediaIndex: 0, partIndex: 0, offset: 0, subtitles: 'none', session: sess, 'X-Plex-Session-Identifier': sess,
+      'X-Plex-Client-Identifier': cid, 'X-Plex-Product': 'Plex Web', 'X-Plex-Platform': 'Safari', 'X-Plex-Device': 'iPhone',
+      // por el relay de Plex (fuera de casa y sin acceso directo) cabe poco: se rebaja la calidad
+      ...(s.relay ? { maxVideoBitrate: 1800, videoResolution: '1280x720' } : {}),
+      'X-Plex-Token': s.token,
+    });
+    const base = `${s.uri}/video/:/transcode/universal/`;
+    await fetch(`${base}decision?${q}`, { headers: { Accept: 'application/json' } }).catch(() => {});
+    return { src: `${base}start.m3u8?${q}`, sess };
+  }
+  // por dónde vas (para seguir luego y para marcarla como vista) y cerrar la sesión al salir
+  async function progress(rk, sess, state, sec, dur) {
+    const q = new URLSearchParams({ ratingKey: rk, key: '/library/metadata/' + rk, state, time: Math.round(sec * 1000), duration: Math.round(dur * 1000), 'X-Plex-Session-Identifier': sess });
+    await api('/:/timeline?' + q).catch(() => {});
+    if (state === 'stopped') { libCache = null; await api('/video/:/transcode/universal/stop?session=' + sess).catch(() => {}); }
+  }
   async function remove(rk) { await api('/library/metadata/' + rk, { method: 'DELETE' }); libCache = null; }
 
   const sameMatch = (title, teams) => { const tt = toks(title); return teamScore(teams.h, tt) > 0 && teamScore(teams.a, tt) > 0; };
   const recs = () => get('recs') || {};
   const saveRec = (id, v) => { const r = recs(); if (v) r[id] = v; else delete r[id]; set('recs', r); };
 
-  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, marginFix, applyFix, scheduled, sameMatch, recs, saveRec, recordings, recordingOf, remove };
+  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, marginFix, applyFix, scheduled, sameMatch, recs, saveRec, recordings, recordingOf, remove, canHls, stream, progress };
 })();
