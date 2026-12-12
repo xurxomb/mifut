@@ -755,7 +755,13 @@
       box.innerHTML = `<p class="plex-tx">Conecta tu cuenta de Plex una vez y podrás grabar cualquier partido desde aquí.</p>${plexBtn('login', 'Conectar con Plex')}`;
       return;
     }
-    const rec = P.recs()[m.id];
+    let rec = P.recs()[m.id];
+    if (!rec && !msg) {
+      box.innerHTML = `<p class="plex-tx"><span class="plex-spin"></span>Comprobando si ya está programado…</p>`;
+      const g = await P.scheduled().then((gs) => grabOf(m, gs)).catch(() => null);
+      if (sheetId !== m.id) return;
+      if (g) { rec = adoptRec(m, g); if (!REC.has(m.id)) { REC.set(m.id, g.status); patch([m.id]); renderHero(); } }
+    }
     if (rec) {
       box.innerHTML = `<p class="plex-tx">Comprobando la grabación…</p>`;
       const st = await P.status(rec.key).catch(() => null);
@@ -1015,6 +1021,19 @@
       }
     } catch { toast('No he podido contactar con ntfy'); }
   }
+  // la grabación de Plex que corresponde a un partido (hecha desde aquí, otro móvil, el Mac o el Apple TV)
+  const grabOf = (m, grabs) => {
+    const k = Date.parse(m.d), teams = { h: teamNames(m.h), a: teamNames(m.a) };
+    return grabs.find((x) => Math.abs(x.begins * 1000 - k) < 2 * 36e5 && window.MiFuPlex.sameMatch(x.title, teams));
+  };
+  // si se programó desde otro sitio, la ficha la hace suya: así la ves programada y puedes cancelarla
+  const adoptRec = (m, g) => {
+    const P = window.MiFuPlex, mine = P.recs()[m.id];
+    if (mine && mine.key === g.key) return mine;
+    const rec = { key: g.key, ch: g.ch, chName: g.chName, begins: g.begins, ends: g.ends, title: g.show, extra: g.extra };
+    P.saveRec(m.id, rec);
+    return rec;
+  };
   // lee de Plex qué partidos tienen grabación (de cualquier dispositivo) y pinta el punto rojo
   let syncing = false;
   async function plexSync() {
@@ -1030,9 +1049,8 @@
       for (const m of M) {
         const k = Date.parse(m.d);
         if (k < now - 4 * 36e5 || k > now + 10 * 864e5) continue;
-        const teams = { h: teamNames(m.h), a: teamNames(m.a) };
-        const g = grabs.find((x) => Math.abs(x.begins * 1000 - k) < 2 * 36e5 && P.sameMatch(x.title, teams));
-        if (g) REC.set(m.id, g.status);
+        const g = grabOf(m, grabs);
+        if (g) { REC.set(m.id, g.status); adoptRec(m, g); }
         if (g && g.begins * 1000 > now && !want.has(m.id)) want.set(m.id, g);
       }
       const changed = [...new Set([...before.keys(), ...REC.keys()])].filter((id) => before.get(id) !== REC.get(id));

@@ -1043,3 +1043,8 @@ body[data-view="stats"] #stripbar { display: none; }
   background: rgba(255, 255, 255, .16); color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .pl-msg { position: absolute; left: 16px; right: 16px; bottom: max(24px, env(safe-area-inset-bottom)); margin: 0; text-align: center; color: #fff; font-weight: 600; }
 .pl-msg a { color: var(--accent); }
+
+/* ---------- arranque animado (misma posición y tamaño que la imagen de inicio de iOS) ---------- */
+.splash { position: fixed; inset: 0; z-index: 1000; background: #0b0c0b; display: grid; place-items: center; transition: opacity .38s ease, visibility 0s linear .38s; }
+.splash svg { width: 32vw; height: 32vw; display: block; stroke: none; fill: none; }
+.splash.out { opacity: 0; visibility: hidden; pointer-events: none; }

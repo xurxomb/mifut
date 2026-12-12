@@ -200,7 +200,9 @@
     for (const sub of r.MediaContainer?.MediaSubscription || []) {
       for (const g of sub.MediaGrabOperation || []) {
         const md = g.Metadata || {}; const me = md.Media?.[0] || {};
-        out.push({ key: sub.key, status: g.status, title: `${md.grandparentTitle || ''} ${md.title || ''}`, begins: me.beginsAt, ch: me.channelVcn });
+        const extra = Number((sub.Setting || []).find((x) => x.id === 'endOffsetMinutes')?.value) || 0;
+        out.push({ key: sub.key, status: g.status, title: `${md.grandparentTitle || ''} ${md.title || ''}`, show: md.grandparentTitle || md.title || '',
+          begins: me.beginsAt, ends: me.endsAt, ch: me.channelVcn || md.channelVcn || '', chName: md.channelTitle || md.channelCallSign || '', extra: extra >= 30 ? extra : 0 });
       }
     }
     return out;
