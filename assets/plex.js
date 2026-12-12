@@ -108,6 +108,28 @@
     return best;
   }
 
+  // ---------- nombre real del canal ----------
+  // «3 ES: MOVISTAR LALIGA 3 ᴴᴰ» → «Movistar LaLiga 3» (la calidad HD se da por hecha)
+  const SUP = { 'ᵁᴴᴰ': 'UHD', 'ᴴᴰᴿ': 'HDR', 'ᴴᴰ': 'HD', 'ᴿᴬᵂ': 'RAW', 'ʰᵉᵛᶜ': 'HEVC', 'ᴸᴼᵂ': 'LOW', 'ᵁᴸᵀᴿᴬ': 'ULTRA', '⁽ᴮᴷ⁾': '(BK)' };
+  const PAL = { LALIGA: 'LaLiga', 'PLUS+': 'Plus+', DE: 'de', DEL: 'del', Y: 'y' };
+  const SIGLAS = new Set(['HD', 'UHD', 'SD', 'RAW', 'HEVC', 'HDR', 'LOW', 'TV', 'TV3', 'DAZN', 'M+', 'F1', 'AXN', 'AMC', 'TCM', 'ETB', 'DMAX', 'XTRM', 'BOM', '(BK)']);
+  function chName(raw) {
+    let t = String(raw || '').replace(/^\d+\s+/, '').replace(/^ES:\s*/, '');
+    for (const [k, v] of Object.entries(SUP)) t = t.split(k).join(' ' + v);
+    t = t.replace(/\bLA LIGA\b/gi, 'LALIGA').replace(/\(\s*SOLO EVENTOS\s*\)/i, '');
+    const w = t.split(/\s+/).filter(Boolean).map((x) => { const u = x.toUpperCase();
+      return PAL[u] || (SIGLAS.has(u) || /^\d+$/.test(x) ? u : x.toLowerCase().replace(/\p{L}/u, (c) => c.toUpperCase())); });
+    if (w.length > 1 && w[w.length - 1] === 'HD') w.pop();
+    return w.join(' ');
+  }
+  let chCache = null;
+  async function channelNames() {
+    if (chCache) return chCache;
+    const s = await server(); const m = new Map();
+    try { for (const c of (await api(`/${s.epg}/lineups/dvr/channels`)).MediaContainer?.Channel || []) m.set(String(c.vcn), chName(c.title || c.callSign)); } catch { /* sin nombres: se verá el número */ }
+    return (chCache = m);
+  }
+
   async function find(match, teams) {
     const s = await server();
     const k = Math.floor(Date.parse(match.d) / 1000);
@@ -123,7 +145,7 @@
       const h = teamScore(teams.h, tt), a = teamScore(teams.a, tt);
       if (!h || !a) continue;
       const score = h + a + (/directo/i.test(title) ? 0.3 : 0) - (ch >= 900 ? 5 : 0) - Math.abs(md.beginsAt - k) / 36000;
-      out.push({ it, ch, chName: md.channelTitle || md.channelCallSign || '', begins: md.beginsAt, ends: md.endsAt, title: it.grandparentTitle || it.title, score });
+      out.push({ it, ch, chName: chName(md.channelTitle || md.channelCallSign || ''), begins: md.beginsAt, ends: md.endsAt, title: it.grandparentTitle || it.title, score });
     }
     out.sort((x, y) => y.score - x.score);
     // un candidato por canal
@@ -196,13 +218,14 @@
   // todas las grabaciones programadas en Plex (hechas desde MiFU, el Apple TV o donde sea)
   async function scheduled() {
     const r = await api('/media/subscriptions?includeGrabs=1');
+    const names = await channelNames();
     const out = [];
     for (const sub of r.MediaContainer?.MediaSubscription || []) {
       for (const g of sub.MediaGrabOperation || []) {
         const md = g.Metadata || {}; const me = md.Media?.[0] || {};
         const extra = Number((sub.Setting || []).find((x) => x.id === 'endOffsetMinutes')?.value) || 0;
         out.push({ key: sub.key, status: g.status, title: `${md.grandparentTitle || ''} ${md.title || ''}`, show: md.grandparentTitle || md.title || '',
-          begins: me.beginsAt, ends: me.endsAt, ch: me.channelVcn || md.channelVcn || '', chName: md.channelTitle || md.channelCallSign || '', extra: extra >= 30 ? extra : 0 });
+          begins: me.beginsAt, ends: me.endsAt, ch: me.channelVcn || md.channelVcn || '', chName: names.get(String(me.channelVcn || md.channelVcn || '')) || '', extra: extra >= 30 ? extra : 0 });
       }
     }
     return out;
@@ -215,6 +238,7 @@
   async function recordings({ fresh = false } = {}) {
     if (libCache && !fresh && Date.now() - libCache.t < 60e3) return libCache.list;
     const s = await server();
+    const names = await channelNames();
     const secs = ((await api('/library/sections')).MediaContainer?.Directory || []).filter((d) => d.type === 'show');
     const list = [];
     for (const d of secs) {
@@ -225,7 +249,7 @@
         const rv = REVIEW.exec(it.summary || '');
         list.push({
           rk: it.ratingKey, title: it.grandparentTitle || it.title || '', begins: Number(md.mediaGrabBeginsAt) || it.addedAt,
-          dur: Math.round((it.duration || md.duration || 0) / 1000), status: md.mediaGrabStatus || '', ch: md.channelIdentifier || '',
+          dur: Math.round((it.duration || md.duration || 0) / 1000), status: md.mediaGrabStatus || '', ch: md.channelIdentifier || '', chName: names.get(String(md.channelIdentifier || '')) || '',
           size: part.size || 0, viewed: !!it.viewCount, lastViewed: it.lastViewedAt || 0, offset: Math.round((it.viewOffset || 0) / 1000), added: it.addedAt,
           review: rv ? { ok: rv[1] === '✅', text: rv[3].trim() } : null,
           url: `https://app.plex.tv/desktop/#!/server/${s.id}/details?key=${encodeURIComponent('/library/metadata/' + it.ratingKey)}`,
@@ -273,5 +297,5 @@
   const recs = () => get('recs') || {};
   const saveRec = (id, v) => { const r = recs(); if (v) r[id] = v; else delete r[id]; set('recs', r); };
 
-  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, marginFix, applyFix, scheduled, sameMatch, recs, saveRec, recordings, recordingOf, remove, canHls, stream, progress };
+  window.MiFuPlex = { connected, login, logout, server, find, record, cancel, exists, status, marginFix, applyFix, scheduled, sameMatch, chName, recs, saveRec, recordings, recordingOf, remove, canHls, stream, progress };
 })();

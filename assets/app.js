@@ -746,6 +746,8 @@
   const teamNames = (id) => { const x = T[id] || {}; return [x.n, x.s].filter(Boolean); };
   // ¿Puede haber prórroga? Eliminatorias de Champions, Copa y Supercopa, salvo los partidos de ida
   const mayGoExtra = (m) => m.c !== 'laliga' && !/^j\d/.test(m.rk || '') && !/-ida$/.test(m.rk || '');
+  // «Movistar LaLiga 3» si se sabe el nombre del canal; si no, «canal 3»
+  const chTxt = (o) => (o.chName && window.MiFuPlex?.chName(o.chName)) || `canal ${o.ch}`;
   const plexBtn = (act, txt, cls = '') => `<button class="plex-btn ${cls}" data-plex="${act}">${txt}</button>`;
   async function plexRender(m, msg = '') {
     const box = $('#plexBox'); if (!box || sheetId !== m.id) return;
@@ -779,11 +781,11 @@
           box.innerHTML = `<div class="plex-ok plex-bad"><b>⚠ Choca solo por los márgenes</b><span>Los partidos no se pisan, pero los minutos extra de antes y después sí, con «${esc(o.title)}» (${hm(o.b)}–${hm(o.e)}). Puedo recortarlos para que se graben los dos.</span><small>${what}${x.lostExtra ? ' Se pierde el margen por prórroga del primero.' : ''}</small></div>${plexBtn('fix', 'Ajustar márgenes y grabar los dos')}${plexBtn('cancel', 'Cancelar esta grabación', 'ghost')}`;
           return;
         }
-        box.innerHTML = `<div class="plex-ok plex-bad"><b>⚠ No se grabará</b><span>Coincide a la misma hora${con}. Solo hay 1 sintonizador: cancela una de las dos.</span><small>Canal ${rec.ch} · ${hm(rec.begins)}–${hm(rec.ends)}</small></div>${plexBtn('cancel', 'Cancelar esta grabación', 'ghost')}`;
+        box.innerHTML = `<div class="plex-ok plex-bad"><b>⚠ No se grabará</b><span>Coincide a la misma hora${con}. Solo hay 1 sintonizador: cancela una de las dos.</span><small>${esc(cap(chTxt(rec)))} · ${hm(rec.begins)}–${hm(rec.ends)}</small></div>${plexBtn('cancel', 'Cancelar esta grabación', 'ghost')}`;
         return;
       }
       const live = st?.state === 'inprogress';
-      box.innerHTML = `<div class="plex-ok"><b>● ${live ? 'Grabando ahora' : 'Grabación programada'}</b><span>Canal ${rec.ch} · ${esc(rec.title)}</span><small>${hm(rec.begins)}–${hm(rec.ends)} + márgenes${rec.extra ? ` (${rec.extra} min al final por posible prórroga)` : ''}</small></div>${plexBtn('cancel', 'Cancelar grabación', 'ghost')}`;
+      box.innerHTML = `<div class="plex-ok"><b>● ${live ? 'Grabando ahora' : 'Grabación programada'}</b><span>${esc(cap(chTxt(rec)))} · ${esc(rec.title)}</span><small>${hm(rec.begins)}–${hm(rec.ends)} + márgenes${rec.extra ? ` (${rec.extra} min al final por posible prórroga)` : ''}</small></div>${plexBtn('cancel', 'Cancelar grabación', 'ghost')}`;
       return;
     }
     box.innerHTML = `${msg ? `<p class="plex-tx">${esc(msg)}</p>` : ''}${plexBtn('find', 'Grabar en Plex')}<button class="plex-link" data-plex="logout">Desconectar Plex</button>`;
@@ -817,14 +819,14 @@
         }
         if (plexCands.length === 1) return plexAction('pick:0');
         box.innerHTML = `<p class="plex-tx">Se emite en varios canales. ¿Cuál grabo?</p>` + plexCands.slice(0, 4).map((c, i) =>
-          `<button class="plex-opt" data-plex="pick:${i}"><b>Canal ${c.ch}</b><span>${esc(c.title)}</span><small>${hm(c.begins)}–${hm(c.ends)}</small></button>`).join('');
+          `<button class="plex-opt" data-plex="pick:${i}"><b>${esc(cap(chTxt(c)))}</b><span>${esc(c.title)}</span><small>${hm(c.begins)}–${hm(c.ends)}</small></button>`).join('');
         return;
       }
       if (act.startsWith('pick:')) {
         const c = plexCands[Number(act.slice(5))]; if (!c) return;
-        busy(`Programando en el canal ${c.ch}…`);
+        busy(`Programando en ${chTxt(c)}…`);
         const rec = await P.record(c, mayGoExtra(m) ? { endOffsetMinutes: 45 } : {});
-        P.saveRec(m.id, rec); toast(`Grabación programada en el canal ${c.ch}`); REC.set(m.id, 'scheduled'); patch([m.id]); renderHero(); plexSync();
+        P.saveRec(m.id, rec); toast(`Grabación programada en ${chTxt(c)}`); REC.set(m.id, 'scheduled'); patch([m.id]); renderHero(); plexSync();
         return plexRender(m);
       }
     } catch (e) {
@@ -838,7 +840,7 @@
   const recCovers = (m, r) => { const k = Date.parse(m.d) / 1000; return r.begins <= k + 300 && r.begins + r.dur >= k + 112 * 60; };
   function recCard(m, r) {
     const k = Date.parse(m.d) / 1000, end = r.begins + r.dur;
-    const meta = `Canal ${esc(r.ch)} · ${hm(r.begins)}–${hm(end)} · ${durTxt(r.dur)}${r.viewed ? ' · visto' : r.offset > 60 ? ` · lo dejaste en el ${Math.round(r.offset / 60)}'` : ''}`;
+    const meta = `${esc(cap(chTxt(r)))} · ${hm(r.begins)}–${hm(end)} · ${durTxt(r.dur)}${r.viewed ? ' · visto' : r.offset > 60 ? ` · lo dejaste en el ${Math.round(r.offset / 60)}'` : ''}`;
     const notes = [];
     if (r.begins > k + 300) notes.push(`Empezó a grabar a las ${hm(r.begins)}: falta el principio.`);
     else if (end < k + 112 * 60) notes.push(`Se cortó a las ${hm(end)}: falta el final del partido.`);
@@ -862,7 +864,7 @@
     const asked = P.recs()[m.id];
     if (!r) {
       if (!asked) { $('#recSec')?.remove(); return; }
-      $('#plexRecBox').innerHTML = `<div class="plex-ok plex-bad"><b>✕ No se ha grabado</b><span>Estaba programado en el canal ${esc(asked.ch)}, pero en Plex no hay ningún archivo de este partido.</span><small>Revisa el registro de Plex o la vigilancia del Mac.</small></div>`;
+      $('#plexRecBox').innerHTML = `<div class="plex-ok plex-bad"><b>✕ No se ha grabado</b><span>Estaba programado en ${esc(chTxt(asked))}, pero en Plex no hay ningún archivo de este partido.</span><small>Revisa el registro de Plex o la vigilancia del Mac.</small></div>`;
       return;
     }
     $('#plexRecBox').innerHTML = recCard(m, r) + `<a class="plex-btn rec-play" href="${esc(r.url)}" target="_blank" rel="noopener" data-play="${esc(r.rk)}" data-off="${r.viewed ? 0 : r.offset}">▶ Ver la grabación</a>`;
@@ -955,7 +957,7 @@
   }
   async function ntfySchedule(base, m, g) {
     const t = T[m.h] || {}, a = T[m.a] || {}, comp = COMPS[m.c];
-    await ntfyPost(base, `${comp.name}${g.ch ? ` · canal ${g.ch}` : ''} · ${hm(g.begins)}`, {
+    await ntfyPost(base, `${comp.name}${g.ch ? ` · ${chTxt(g)}` : ''} · ${hm(g.begins)}`, {
       'sequence-id': ntfySeq(m.id), at: String(g.begins),
       title: `Empieza a grabarse ${t.s || t.n} – ${a.s || a.n}`,
       tags: 'red_circle', click: location.origin + location.pathname,
@@ -1029,7 +1031,7 @@
   // si se programó desde otro sitio, la ficha la hace suya: así la ves programada y puedes cancelarla
   const adoptRec = (m, g) => {
     const P = window.MiFuPlex, mine = P.recs()[m.id];
-    if (mine && mine.key === g.key) return mine;
+    if (mine && mine.key === g.key && (mine.chName || !g.chName)) return mine;
     const rec = { key: g.key, ch: g.ch, chName: g.chName, begins: g.begins, ends: g.ends, title: g.show, extra: g.extra };
     P.saveRec(m.id, rec);
     return rec;
