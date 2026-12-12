@@ -768,7 +768,13 @@
       box.innerHTML = `<p class="plex-tx">Comprobando la grabación…</p>`;
       const st = await P.status(rec.key).catch(() => null);
       if (sheetId !== m.id) return;
-      if (st && (st.state === 'gone' || st.state === 'none')) { P.saveRec(m.id, null); return plexRender(m, 'La grabación ya no existe en Plex.'); }
+      if (st && (st.state === 'gone' || st.state === 'none')) {
+        P.saveRec(m.id, null);
+        // ¿la cambiaron por otra (p. ej. de canal) desde otro sitio? entonces se muestra esa
+        const g = await P.scheduled().then((gs) => grabOf(m, gs)).catch(() => null);
+        if (sheetId !== m.id) return;
+        return g ? plexRender(m) : plexRender(m, 'La grabación ya no existe en Plex.');
+      }
       if (st && st.state === 'error') {
         const con = st.conflicts?.length ? ` con «${esc(st.conflicts[0])}»` : '';
         plexPlan = await P.marginFix(rec.key).catch(() => null);
