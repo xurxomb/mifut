@@ -869,8 +869,23 @@
     if (sheetId !== m.id || !$('#plexRecBox')) return;
     const asked = P.recs()[m.id];
     if (!r) {
-      if (!asked) { $('#recSec')?.remove(); return; }
-      $('#plexRecBox').innerHTML = `<div class="plex-ok plex-bad"><b>✕ No se ha grabado</b><span>Estaba programado en ${esc(chTxt(asked))}, pero en Plex no hay ningún archivo de este partido.</span><small>Revisa el registro de Plex o la vigilancia del Mac.</small></div>`;
+      // Mientras graba, el archivo aún no está en la biblioteca: preguntamos a Plex por la grabación en curso
+      // (puede haberse reprogramado con otra clave, así que se busca por partido y hora, no por la clave guardada).
+      const k = Date.parse(m.d) / 1000;
+      const ops = await P.scheduled().catch(() => null);
+      if (sheetId !== m.id || !$('#plexRecBox')) return;
+      const op = (ops || []).find((o) => Math.abs((o.begins || 0) - k) < 3 * 3600 && P.sameMatch(o.title, { h: teamNames(m.h), a: teamNames(m.a) }));
+      if (op && (op.status === 'inprogress' || op.status === 'scheduled')) {
+        const fin = (op.ends || 0) + (op.extra || 30) * 60;
+        $('#plexRecBox').innerHTML = `<div class="plex-ok"><b>● ${op.status === 'inprogress' ? 'Grabando ahora' : 'Grabación programada'}</b><span>En ${esc(cap(chTxt(op)))}. El archivo aparecerá aquí cuando termine${fin ? `, hacia las ${hm(fin)}` : ''}.</span></div>`;
+        return;
+      }
+      if (!asked && !op) { $('#recSec')?.remove(); return; }
+      if (!ops) { $('#plexRecBox').innerHTML = '<p class="plex-tx">No llego a Plex para comprobar la grabación.</p>'; return; }
+      // solo se afirma que no hay grabación cuando de verdad ya debería haber terminado
+      if (Date.now() / 1000 < k + 4 * 3600) { $('#plexRecBox').innerHTML = '<p class="plex-tx">La grabación aún no está en la biblioteca de Plex. Vuelve a mirar en un rato.</p>'; return; }
+      const how = op?.status === 'error' ? 'Plex dio un error al grabarlo' : 'en Plex no hay ningún archivo de este partido';
+      $('#plexRecBox').innerHTML = `<div class="plex-ok plex-bad"><b>✕ No se ha grabado</b><span>Estaba programado${asked ? ` en ${esc(chTxt(asked))}` : ''}, pero ${how}.</span><small>Revisa el registro de Plex o la vigilancia del Mac.</small></div>`;
       return;
     }
     $('#plexRecBox').innerHTML = recCard(m, r) + `<a class="plex-btn rec-play" href="${esc(r.url)}" target="_blank" rel="noopener" data-play="${esc(r.rk)}" data-off="${r.viewed ? 0 : r.offset}">▶ Ver la grabación</a>`;
