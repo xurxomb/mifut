@@ -3,14 +3,14 @@
    · Scripts y estilos: también la red primero (así nunca mezcla versiones), con 4 s de espera máxima.
    · Iconos, logos, fuentes y escudos: lo guardado al instante y se actualiza por detrás.
    · ESPN en directo, Plex y ntfy no pasan por aquí. */
-const V = 'mifu-v8';
+const V = 'mifu-v9';
 const SHELL = ['./', 'assets/app.js', 'assets/plex.js', 'assets/styles.css', 'assets/icon.svg', 'assets/icon-180.png', 'manifest.webmanifest', 'data/matches.json'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('mifu-') && k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 const sameOrigin = (u) => u.origin === self.location.origin;
