@@ -1575,8 +1575,6 @@
     renderAll();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => renderStrip());
     addEventListener('load', () => renderStrip());
-    const deHub = location.hash.match(/^#partido=(\w+)$/);   // enlace directo a una ficha (desde MiHUB)
-    if (deHub) { history.replaceState(null, '', location.pathname + location.search); openSheet(deHub[1]); }
     pollLive();
     plexSync();
     if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('src')) navigator.serviceWorker.register('sw.js').catch(() => {});
