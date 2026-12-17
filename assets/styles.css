@@ -1049,3 +1049,8 @@ body[data-view="stats"] #stripbar { display: none; }
 .splash svg { width: 32vw; height: 32vw; display: block; stroke: none; fill: none; animation: spIn .28s ease-out both; }
 @keyframes spIn { from { opacity: 0; transform: scale(.92); } }
 .splash.out { opacity: 0; visibility: hidden; pointer-events: none; }
+
+/* el título, con la misma letra y el mismo tamaño que MiHOME y MiVID */
+.brand { font: 300 clamp(38px, 5vw, 56px)/1 -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', system-ui, sans-serif; letter-spacing: -.02em; }
+.brand b { font-weight: inherit; }
+@media (max-width: 640px) { .brand { font-size: 38px; } }
