@@ -1161,7 +1161,7 @@
     const light = document.documentElement.dataset.theme === 'light';
     const b = $('#themeBtn');
     b.setAttribute('aria-label', light ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro');
-    $('meta[name=theme-color]').setAttribute('content', light ? '#f2f3ee' : '#0b0c0b');
+    if (!document.documentElement.dataset.cine) $('meta[name=theme-color]').setAttribute('content', light ? '#f2f3ee' : '#0b0c0b');   // con fondo de cine lo pone fondo.js
   }
   function toggleTheme() {
     const root = document.documentElement;

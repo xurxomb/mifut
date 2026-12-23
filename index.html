@@ -89,6 +89,7 @@
           <span>Mi<b>FU</b></span>
         </a>
         <div class="bb-actions">
+        <button id="fondoBtn" class="theme-btn" aria-label="Cambiar el fondo"><i class="cine-chip" aria-hidden="true"></i></button>
         <button id="themeBtn" class="theme-btn" aria-label="Cambiar a modo claro" title="Modo claro / oscuro">
           <svg class="t-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><g class="rays"><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg>
           <svg class="t-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z"/><path class="star" d="M17.5 3.5v3M16 5h3"/></svg>
@@ -157,6 +158,9 @@
 
   <div id="toast" class="toast" role="status"></div>
 
+  <script src="assets/fondo.js"></script>
+  <script>FondoCine.app({ clave: 'mifut.fondo', inicial: 'tokyo', boton: '#fondoBtn', viejo: '.aurora',
+    claro: () => document.documentElement.dataset.theme === 'light', original: () => (document.documentElement.dataset.theme === 'light' ? '#f2f3ee' : '#0b0c0b') });</script>
   <script src="assets/plex.js" defer></script>
   <script src="assets/app.js" defer></script>
 </body>
