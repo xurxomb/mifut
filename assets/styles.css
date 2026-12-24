@@ -1069,3 +1069,12 @@ html[data-cine]:not([data-theme="light"]) :is(.brandbar, .stripbar) { background
 html[data-cine]:not([data-theme="light"]) .sheet-panel { background: color-mix(in srgb, var(--cine-3) 93%, #fff); }
 html[data-cine][data-theme="light"] :is(.brandbar, .stripbar) { background: color-mix(in srgb, var(--cine-0) 80%, transparent); }
 @media (min-width: 1024px) { html[data-cine]:not([data-theme="light"]) .stripbar { background: color-mix(in srgb, var(--cine-3) 78%, transparent) !important; } }
+
+/* ---------- iPhone tumbado (18 Pro Max: 956 × 440): nada debajo de la isla ---------- */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) {
+  :root { --il: max(0px, calc(env(safe-area-inset-left, 0px) - 16px)); --ir: max(0px, calc(env(safe-area-inset-right, 0px) - 16px)); }
+  .app { padding-left: var(--il); padding-right: var(--ir); }
+  .brandbar { margin: 0 calc(-1 * var(--ir)) 0 calc(-1 * var(--il)); padding: 6px calc(16px + var(--ir)) 6px calc(16px + var(--il)); }
+  .stripbar { position: relative; top: auto; margin-left: calc(-16px - var(--il)); margin-right: calc(-16px - var(--ir)); padding-left: calc(10px + var(--il)); padding-right: calc(10px + var(--ir)); }
+  .sheet-panel { max-height: calc(100dvh - 10px); }
+}
