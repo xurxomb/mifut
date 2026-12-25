@@ -211,6 +211,7 @@ html[data-theme="light"] :is(${todo}) {
     mide(true);
     new MutationObserver(() => mide(false)).observe(barra, { childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'aria-selected', 'aria-checked'], subtree: true });
     new ResizeObserver(() => mide(true)).observe(barra);
+    document.fonts?.addEventListener?.('loadingdone', () => mide(true));   // la letra que llega tarde cambia los anchos
     document.fonts?.ready.then(() => mide(true));
     barra.addEventListener('scroll', () => { sc = barra.scrollLeft; }, { passive: true });
     if (!opciones) return;
