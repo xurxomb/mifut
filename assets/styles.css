@@ -1078,3 +1078,11 @@ html[data-cine][data-theme="light"] :is(.brandbar, .stripbar) { background: colo
   .stripbar { position: relative; top: auto; margin-left: calc(-16px - var(--il)); margin-right: calc(-16px - var(--ir)); padding-left: calc(10px + var(--il)); padding-right: calc(10px + var(--ir)); }
   .sheet-panel { max-height: calc(100dvh - 10px); }
 }
+
+/* ---------- botones de cristal líquido (cristal.js pone el filo, la luz y los muelles; aquí, el color de cada vidrio) ---------- */
+.reveal[aria-pressed="true"], .sd-reveal button.on, .tbl-cta, .mcal-d.sel { background-color: color-mix(in srgb, var(--accent) 90%, transparent); }
+.comp[aria-checked="true"], .day[aria-selected="true"], .rnd[aria-selected="true"] { --cr-aro: color-mix(in srgb, var(--accent) 62%, transparent); --cr-aro-g: 1px; }
+.comps { padding-top: 6px; padding-bottom: 6px; margin-top: -6px; margin-bottom: -6px; }
+.strip { padding-top: 5px; padding-bottom: 5px; }
+.rgrid .rnd { background-color: rgba(255, 255, 255, .04); }
+.seg-ind { transition: transform .5s var(--spring); }
