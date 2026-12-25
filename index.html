@@ -123,7 +123,6 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>
             <span class="seg-l">Estadísticas</span><span class="seg-s">Stats</span>
           </button>
-          <span class="seg-ind" aria-hidden="true"></span>
         </div>
         <div class="comps" id="comps" role="radiogroup" aria-label="Competición"></div>
       </div>
@@ -163,7 +162,11 @@
   <script>FondoCine.app({ clave: 'mifut.fondo', inicial: 'tokyo', boton: '#fondoBtn', viejo: '.aurora',
     claro: () => document.documentElement.dataset.theme === 'light', original: () => (document.documentElement.dataset.theme === 'light' ? '#f2f3ee' : '#0b0c0b') });</script>
   <script src="assets/cristal.js"></script>
-  <script>Cristal.app({ botones: '.theme-btn, .reveal, .nav-btn, .comp, .day, .rnd, .score, .tbl-hide, .tbl-cta, .sheet-x, .sd-link, .sd-reveal button, .plex-btn, .plex-opt, .rc-btn, .pl-x, .seg-mini button, .ntfy > .plex-link, .mcal-d.sel', barras: '.seg', lentes: '.seg-ind' });</script>
+  <script>Cristal.app({ botones: '.theme-btn, .reveal, .nav-btn, .score, .tbl-hide, .tbl-cta, .sheet-x, .sd-link, .sd-reveal button, .plex-btn, .plex-opt, .rc-btn, .pl-x, .ntfy > .plex-link', barras: '.seg, .comps, .strip, .seg-mini', lentes: '.cr-lente, .sheet .mcal-d.sel', brillo: true });
+    Cristal.viaja(document.querySelector('.seg'), '[aria-selected="true"]', '[role="tab"]');
+    Cristal.viaja(document.getElementById('comps'), '[aria-checked="true"]', '.comp');
+    Cristal.viaja(document.getElementById('strip'), '[aria-selected="true"]', '[role="option"]');
+    Cristal.viaja(document.getElementById('sideExtra'), '.rnd[aria-selected="true"], .mcal-d.sel');</script>
   <script src="assets/plex.js" defer></script>
   <script src="assets/app.js" defer></script>
 </body>

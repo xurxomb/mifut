@@ -1065,10 +1065,9 @@ html[data-cine]:not([data-theme="light"]) {
 }
 html[data-cine]:not([data-theme="light"]) :is(.card, .side-extra, .hcard) { background: color-mix(in srgb, color-mix(in srgb, var(--cine-3) 93%, #fff) 80%, transparent); }
 html[data-cine]:not([data-theme="light"]) .rail .hcard:first-child { background: radial-gradient(120% 90% at 100% 0%, rgba(255, 122, 51, .16), transparent 55%), color-mix(in srgb, color-mix(in srgb, var(--cine-3) 92%, #fff) 82%, transparent); }
-html[data-cine]:not([data-theme="light"]) :is(.brandbar, .stripbar) { background: color-mix(in srgb, var(--cine-3) 74%, transparent); }
+html[data-cine]:not([data-theme="light"]) .brandbar { background: color-mix(in srgb, var(--cine-3) 74%, transparent); }
 html[data-cine]:not([data-theme="light"]) .sheet-panel { background: color-mix(in srgb, var(--cine-3) 93%, #fff); }
-html[data-cine][data-theme="light"] :is(.brandbar, .stripbar) { background: color-mix(in srgb, var(--cine-0) 80%, transparent); }
-@media (min-width: 1024px) { html[data-cine]:not([data-theme="light"]) .stripbar { background: color-mix(in srgb, var(--cine-3) 78%, transparent) !important; } }
+html[data-cine][data-theme="light"] .brandbar { background: color-mix(in srgb, var(--cine-0) 80%, transparent); }
 
 /* ---------- iPhone tumbado (18 Pro Max: 956 × 440): nada debajo de la isla ---------- */
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) {
@@ -1079,10 +1078,47 @@ html[data-cine][data-theme="light"] :is(.brandbar, .stripbar) { background: colo
   .sheet-panel { max-height: calc(100dvh - 10px); }
 }
 
-/* ---------- botones de cristal líquido (cristal.js pone el filo, la luz y los muelles; aquí, el color de cada vidrio) ---------- */
-.reveal[aria-pressed="true"], .sd-reveal button.on, .tbl-cta, .mcal-d.sel { background-color: color-mix(in srgb, var(--accent) 90%, transparent); }
-.comp[aria-checked="true"], .day[aria-selected="true"], .rnd[aria-selected="true"] { --cr-aro: color-mix(in srgb, var(--accent) 62%, transparent); --cr-aro-g: 1px; }
-.comps { padding-top: 6px; padding-bottom: 6px; margin-top: -6px; margin-bottom: -6px; }
-.strip { padding-top: 5px; padding-bottom: 5px; }
-.rgrid .rnd { background-color: rgba(255, 255, 255, .04); }
-.seg-ind { transition: transform .5s var(--spring); }
+/* ---------- cristal pulido (cristal.js pone el reflejo, el filo, la luz y los muelles; aquí, el color de cada vidrio) ---------- */
+:root { --vidrio: rgb(255 255 255 / .045); --vidrio-lente: rgb(255 255 255 / .13); --elegido: var(--accent); }
+[data-theme="light"] { --vidrio: rgb(255 255 255 / .26); --vidrio-lente: rgb(255 255 255 / .62); }
+:is(.theme-btn, .reveal, .nav-btn, .score, .tbl-hide, .sheet-x, .sd-link, .sd-reveal button, .plex-btn.ghost, .plex-opt, .rc-btn:not(.play), .ntfy > .plex-link, .seg, .comps, .strip, .seg-mini) { background-color: var(--vidrio) !important; }
+.cr-lente, .sheet .mcal-d.sel { background-color: var(--vidrio-lente) !important; }
+.reveal[aria-pressed="true"], .sd-reveal button.on, .tbl-cta { background-color: color-mix(in srgb, var(--accent) 82%, transparent) !important; }
+.rc-btn.del.armed { background-color: var(--live) !important; }
+[data-theme="light"] :is(.theme-btn, .reveal:not([aria-pressed="true"])) { color: #14180c; }
+
+/* barras continuas: una sola pieza de cristal; las opciones no tienen caja y la lente se desliza entre ellas */
+.comps, .strip { margin: 0; padding: 5px; gap: 2px; border-radius: 31px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+.comps::-webkit-scrollbar { display: none; }
+#comps .comp, #strip :is(.day, .rnd), #sideExtra .rnd, #sideExtra .mcal-d { background: none; border: 0; box-shadow: none; transition: color .25s; }
+.seg-mini { display: inline-flex; max-width: 100%; gap: 2px; padding: 4px; border-radius: 22px; } .seg-mini button, .seg-mini button[aria-checked="true"] { border: 0; background: none; }
+.comps:not(:has(.comp:not([hidden]))) { display: none; }
+.seg button:active, #comps .comp:active, #strip :is(.day, .rnd):active { transform: none; }
+.cr-viaja :is([aria-selected="true"], [aria-checked="true"]) { cursor: grab; touch-action: pan-y; } .cr-coge, .cr-coge * { cursor: grabbing !important; }
+.seg button, .comp, .day, .rnd { -webkit-user-select: none; user-select: none; }
+#comps .comp { height: 44px; padding: 0 15px 0 7px; } #comps .comp:is([aria-checked="true"], .cr-cerca) > span:not(.c-logo) { color: var(--elegido); }
+.seg button.cr-cerca { color: var(--elegido); }
+#strip :is(.rnd, .day):is([aria-selected="true"], .cr-cerca), #sideExtra .rnd[aria-selected="true"], #sideExtra .mcal-d.sel, .sheet .mcal-d.sel, .seg-mini button[aria-checked="true"] { color: var(--elegido); }
+#strip .day:is([aria-selected="true"], .cr-cerca) .dn { background: none; color: var(--elegido); font-weight: 700; }
+#strip .day.has-fav .dn, #strip .day.has-fav[aria-selected="true"] .dn { box-shadow: inset 0 0 0 1.5px var(--fav); }
+#strip .day { width: 50px; } #strip .rnd { padding: 0 13px; }
+.mcal-d.sel .dots i { background: var(--c) !important; } #sideExtra .mcal-d.today:not(.sel) { box-shadow: inset 0 0 0 1px var(--accent); }
+/* la tira de días flota: sin banda detrás, y un desenfoque leve solo para que se lea al pasar partidos por debajo */
+.stripbar { background: none !important; border: 0 !important; backdrop-filter: none; -webkit-backdrop-filter: none; gap: 8px; padding: 8px 16px; }
+.strip-wrap { -webkit-mask-image: none; mask-image: none; border-radius: 31px; }
+.strip-wrap, .stripbar > .nav-btn { backdrop-filter: blur(7px) saturate(1.5); -webkit-backdrop-filter: blur(7px) saturate(1.5); background: color-mix(in srgb, var(--cine-3, #0b0c0b) 34%, transparent); }
+[data-theme="light"] .strip-wrap { background: color-mix(in srgb, var(--cine-0, #f2f3ee) 40%, transparent); }
+@media (min-width: 1024px) {
+  html .stripbar, html[data-cine]:not([data-theme="light"]) .stripbar, html[data-theme="light"] .stripbar { background: none !important; border: 0 !important; padding: 8px 0 !important; }
+  .comps { padding: 5px !important; border-radius: 27px; gap: 0; } #comps .comp { border-radius: 22px !important; padding: 0 14px 0 8px !important; }
+}
+/* cabecera y tarjetas, también transparentes */
+html[data-cine]:not([data-theme="light"]) .brandbar { background: color-mix(in srgb, var(--cine-3) 38%, transparent); }
+html[data-cine][data-theme="light"] .brandbar { background: color-mix(in srgb, var(--cine-0) 45%, transparent); }
+html[data-cine] .brandbar { border-bottom-color: transparent; backdrop-filter: blur(10px) saturate(1.5); -webkit-backdrop-filter: blur(10px) saturate(1.5); }
+html[data-cine]:not([data-theme="light"]) :is(.card, .side-extra, .hcard) { background: linear-gradient(180deg, rgb(255 255 255 / .075), rgb(255 255 255 / .02) 90px), color-mix(in srgb, var(--cine-3) 30%, transparent); border-color: rgb(255 255 255 / .11); box-shadow: inset 0 1px 0 rgb(255 255 255 / .16); }
+html[data-cine]:not([data-theme="light"]) .rail .hcard:first-child { background: radial-gradient(120% 90% at 100% 0%, rgba(255, 122, 51, .18), transparent 55%), linear-gradient(180deg, rgb(255 255 255 / .075), rgb(255 255 255 / .02) 90px), color-mix(in srgb, var(--cine-3) 30%, transparent); }
+html[data-cine][data-theme="light"] :is(.card, .side-extra, .hcard) { background: linear-gradient(180deg, rgb(255 255 255 / .5), rgb(255 255 255 / .12) 110px), rgb(255 255 255 / .34); border-color: rgb(255 255 255 / .75); box-shadow: 0 10px 28px -18px rgb(20 24 12 / .35); }
+html[data-cine][data-theme="light"] .rail .hcard:first-child { background: radial-gradient(120% 90% at 100% 0%, rgba(217, 86, 26, .13), transparent 55%), linear-gradient(180deg, rgb(255 255 255 / .5), rgb(255 255 255 / .12) 110px), rgb(255 255 255 / .34); border-color: rgb(255 255 255 / .75); box-shadow: 0 10px 28px -18px rgb(20 24 12 / .35); }
+html[data-cine][data-theme="light"] { --muted: #4f5348; --dim: #6b6f63; }
+@media (prefers-reduced-transparency: reduce) { html[data-cine] :is(.card, .side-extra, .hcard, .brandbar, .strip-wrap) { background: var(--bg) !important; } }

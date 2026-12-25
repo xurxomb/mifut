@@ -944,6 +944,7 @@
       <div class="sd-sec"><h3>Borrar las ya vistas</h3><div class="seg-mini" role="radiogroup">${AUTODEL.map(([d, l]) => `<button role="radio" aria-checked="${ad === d}" data-autodel="${d}">${l}</button>`).join('')}</div>
       <small class="recs-note">Se borran solas cuando abres MiFU, contando desde que terminaste de verlas.</small></div>
       <div class="recs-list">${items}</div>`;
+    Cristal.viaja($('#sheetBody .seg-mini'), '[aria-checked="true"]');
   }
   async function recDelete(rk) {
     if (recDelArm !== rk) { recDelArm = rk; renderRecs(); setTimeout(() => { if (recDelArm === rk) { recDelArm = null; if (sheetMode === 'recs') renderRecs(); } }, 4000); return; }
@@ -1235,7 +1236,7 @@
       const rd = e.target.closest('[data-recdel]');
       if (rd) { e.stopPropagation(); recDelete(rd.dataset.recdel); return; }
       const adl = e.target.closest('[data-autodel]');
-      if (adl) { store.set('autoDel', Number(adl.dataset.autodel)); renderRecs(); toast(Number(adl.dataset.autodel) ? 'Las grabaciones vistas se borrarán solas' : 'No se borrará nada solo'); autoClean(); return; }
+      if (adl) { store.set('autoDel', Number(adl.dataset.autodel)); adl.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === adl))); toast(Number(adl.dataset.autodel) ? 'Las grabaciones vistas se borrarán solas' : 'No se borrará nada solo'); autoClean(); return; }
       const nt = e.target.closest('[data-ntfy]');
       if (nt) { e.stopPropagation(); ntfyAction(nt.dataset.ntfy); return; }
       const el = e.target.closest('[data-stats],[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');
