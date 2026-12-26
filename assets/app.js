@@ -57,10 +57,12 @@
 
   // ---------- state ----------
   const S = {
-    view: store.get('view', 'dates'),
+    view: { stats: 'table' }[store.get('view', 'dates')] || store.get('view', 'dates'),
+    tmode: store.get('view', '') === 'stats' ? 'stats' : store.get('tmode', 'table'),   // Tabla: clasificación o jugadores
     comp: store.get('comp', 'all'),
     rcomp: store.get('rcomp', 'laliga'),
     day: null,
+    from: null, nDays: 8,   // primer día que pinta la lista continua y cuántos
     round: {},
     reveal: false,
     peek: new Set(),
@@ -186,42 +188,51 @@
     for (const c of tvList(m)) {
       const x = chInfo(c);
       const k = x.b + (x.free ? '-free' : '');
-      if (!g.has(k)) g.set(k, { x, subs: [], names: [] });
+      if (!g.has(k)) g.set(k, { x, subs: [], names: [], dl: x.dl });
       if (x.sub) g.get(k).subs.push(x.sub);
       g.get(k).names.push(c.n);
     }
     return [...g.values()];
   }
+  // canal de un vistazo: icono de cada cadena, nombre corto y dial del principal
   function tvBadges(m) {
     const ph = phase(m);
+    if (ph !== 'pre' && ph !== 'delayed' && !isLive(m)) return '';
     const gs = chGroups(m);
-    if (!gs.length) return ph === 'pre' || isLive(m) ? `<span class="tv tbc">TV por confirmar</span>` : '';
-    const show = gs.slice(0, 3);
-    let h = show.map(({ x, subs, names }) => {
-      const txt = subs.slice(0, 2).join(' · ');
-      const more = subs.length > 2 ? `<em>+${subs.length - 2}</em>` : '';
-      return `<span class="chg${x.free ? ' free' : ''}" title="${esc(names.join(', '))}">${chIco(x)}${txt ? `<span>${esc(txt)}</span>` : ''}${more}</span>`;
-    }).join('');
-    if (gs.length > 3) h += `<span class="chg more">+${gs.length - 3}</span>`;
-    return h;
+    if (!gs.length) return '<span class="canal tbc">Por confirmar</span>';
+    const g = gs[0], dial = (g.dl.match(/\d+/) || [])[0];
+    return `<span class="canal${g.x.free ? ' free' : ''}" title="${esc(gs.flatMap((x) => x.names).join(', '))}">${gs.slice(0, 3).map((x) => chIco(x.x)).join('')}${gs.length < 3 && g.subs[0] ? `<span>${esc(g.subs[0])}</span>` : ''}</span>${dial ? `<small>Dial ${dial}</small>` : ''}`;
   }
   function tvIcons(m, max = 3) {
     return chGroups(m).filter((g) => !g.x.free).slice(0, max).map((g) => chIco(g.x)).join('');
   }
 
+  // las dos camisetas, partidas en diagonal, con los escudos encima
+  const duo = (m, size) => `<span class="duo" aria-hidden="true"><i style="background:${Colores.camiseta(m.h, T[m.h])}">${crest(m.h, size)}</i><i style="background:${Colores.camiseta(m.a, T[m.a])}">${crest(m.a, size)}</i></span>`;
+  const tintas = (m) => `--h:${Colores.de(m.h, T[m.h])};--a:${Colores.de(m.a, T[m.a])}`;
+  function rowClass(m) {
+    const ph = phase(m), on = hasScore(m) && shown(m) && ph === 'ft', d = on ? m.sc[0] - m.sc[1] || ((m.pen || [0, 0])[0] - (m.pen || [0, 0])[1]) : 0;
+    return ['match', isLive(m) ? 'is-live' : '', ph === 'ht' ? 'is-ht' : '', isFav(m) ? 'fav' : '', d > 0 ? 'gana-h' : d < 0 ? 'gana-a' : ''].filter(Boolean).join(' ');
+  }
+  function rowScore(m) {
+    if (!hasScore(m)) return '';
+    if (!shown(m)) return `<button class="marca" data-reveal="${m.id}" aria-label="Ver resultado"><svg viewBox="0 0 24 24"><path d="M2 12c1-2.5 5-7 10-7s9 4.5 10 7c-1 2.5-5 7-10 7S3 14.5 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Ver</button>`;
+    const pen = m.pen && (m.pen[0] || m.pen[1]) ? m.pen : null;
+    return `<button class="marca shown" data-reveal="${m.id}" aria-label="Ocultar resultado">${[0, 1].map((k) => `<span>${m.sc[k]}${pen ? `<small>(${pen[k]})</small>` : ''}</span>`).join('')}</button>`;
+  }
+  const rowMid = (m) => (['pre', 'delayed', 'postponed', 'canceled'].includes(phase(m)) ? `<b class="hora">${F.time.format(new Date(m.d))}</b>` : '') + statusPill(m).replace('PENALTIS', 'PEN.').replace('DESCANSO', 'DESC.') + recDot(m);
   function matchRow(m, i) {
-    const ph = phase(m);
-    const cls = ['match', isLive(m) && ph !== 'ht' ? 'is-live' : '', ph === 'ht' ? 'is-ht' : '', m.pen ? 'has-pen' : '', isFav(m) ? 'fav' : ''].join(' ');
-    return `<article class="${cls}" data-id="${m.id}" style="--i:${i}" tabindex="0">
-      <div class="team home"><span class="tn">${teamName(m.h)}</span>${crest(m.h)}</div>
-      <div class="mid">${midHtml(m)}</div>
-      <div class="team away">${crest(m.a)}<span class="tn">${teamName(m.a)}</span></div>
-      <div class="meta">${tvBadges(m)}</div>
+    return `<article class="${rowClass(m)}" data-id="${m.id}" style="--i:${i};${tintas(m)}" tabindex="0">
+      ${duo(m, 100)}
+      <div class="names"><span class="n-h">${teamName(m.h)}</span><span class="n-a">${teamName(m.a)}</span></div>
+      <div class="sc">${rowScore(m)}</div>
+      <div class="cuando"><div class="mid">${rowMid(m)}</div><div class="meta">${tvBadges(m)}</div></div>
     </article>`;
   }
 
   // ---------- data access ----------
-  const filtered = (comp = S.view === 'dates' ? S.comp : S.rcomp) => (comp === 'all' ? M : comp === 'fav' ? M.filter(isFav) : M.filter((m) => m.c === comp));
+  const porDia = () => S.view === 'dates' || S.view === 'results';
+  const filtered = (comp = porDia() ? S.comp : S.rcomp) => (comp === 'all' ? M : comp === 'fav' ? M.filter(isFav) : M.filter((m) => m.c === comp));
   function daysWith(list) {
     const map = new Map();
     for (const m of list) {
@@ -265,11 +276,11 @@
 
   // ---------- render: controls ----------
   function renderSeg() {
-    $('.seg').dataset.active = S.view;
-    $$('.seg button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === S.view)));
+    $$('.seg [data-view]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === S.view)));
+    $$('#tmodo button').forEach((b) => { b.setAttribute('aria-checked', String(b.dataset.tmodo === S.tmode)); b.disabled = !(b.dataset.tmodo === 'stats' ? hasStats(S.rcomp) : hasTable(S.rcomp)); });
   }
   function renderComps() {
-    const cur = S.view === 'dates' ? S.comp : S.rcomp;
+    const cur = porDia() ? S.comp : S.rcomp;
     const items = [{ id: 'all', short: 'Todas' }, { id: 'fav', short: 'Mis equipos' }, ...DATA.comps];
     const upcoming = (id) => M.filter((m) => (id === 'all' || m.c === id || (id === 'fav' && isFav(m))) && (isLive(m) || (phase(m) === 'pre' && m._day === todayKey()))).length;
     $('#comps').innerHTML = items.map((c) => {
@@ -279,14 +290,14 @@
         ? `<span class="c-logo all"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8l3 2.2-1.2 3.6h-3.6L9 10.2z"/></svg></span>`
         : compLogo(c, 'c-logo');
       const n = upcoming(c.id);
-      return `<button class="comp" role="radio" data-comp="${c.id}" style="--c:${COMP_COLOR[c.id] || 'var(--accent)'}" aria-checked="${c.id === cur}" ${(S.view !== 'dates' && (c.id === 'all' || c.id === 'fav')) || (S.view === 'stats' && !hasStats(c.id)) ? 'hidden' : ''}>
+      return `<button class="comp" role="radio" data-comp="${c.id}" style="--c:${COMP_COLOR[c.id] || 'var(--accent)'}" aria-checked="${c.id === cur}" ${(!porDia() && (c.id === 'all' || c.id === 'fav')) || (S.view === 'table' && !hasTable(c.id) && !hasStats(c.id)) ? 'hidden' : ''}>
         ${logo}<span>${esc(c.short)}</span>${n ? `<span class="c-count" title="Hoy">${n}</span>` : ''}</button>`;
     }).join('');
   }
 
   function renderStrip(scroll = 'instant') {
     const strip = $('#strip');
-    if (S.view === 'stats') { strip.innerHTML = ''; return; }
+    if (S.view === 'table' || S.view === 'results') { strip.innerHTML = ''; return; }
     if (S.view === 'dates') {
       const days = daysWith(filtered());
       const t = todayKey();
@@ -321,20 +332,15 @@
 
   // ---------- render: hero ----------
   function heroCard(m, i) {
-    const t = T[m.h] || {}, a = T[m.a] || {};
-    const comp = COMPS[m.c];
-    const live = isLive(m);
-    const tv = tvIcons(m);
-    let mid;
-    if (live) mid = midHtml(m, true);
-    else mid = `<div class="kick">${F.time.format(new Date(m.d))}</div><span class="hdate">${cap(F.dm.format(keyDate(m._day)).replace('.', ''))} · ${F.wd.format(keyDate(m._day)).replace('.', '')}</span><span class="countdown" data-cd="${m.d}">${countdown(m.d)}</span>${recDot(m)}`;
-    return `<article class="hcard ${live ? 'is-live' : ''} ${isFav(m) ? 'fav' : ''}" data-id="${m.id}" style="--h:#${t.c};--a:#${a.c};--i:${i}">
-      <div class="hcard-top">${compLogo(comp)}<span>${esc(comp.short)} · ${esc(m.rl)}</span><span class="tv-mini">${tv}</span></div>
-      <div class="hcard-body">
-        <div class="hteam">${crest(m.h, 120)}<span class="${FAV.includes(m.h) ? 'is-fav' : ''}">${esc(t.s || t.n)}</span></div>
-        <div class="hmid mid">${mid}</div>
-        <div class="hteam">${crest(m.a, 120)}<span class="${FAV.includes(m.a) ? 'is-fav' : ''}">${esc(a.s || a.n)}</span></div>
-      </div>
+    const t = T[m.h] || {}, a = T[m.a] || {}, comp = COMPS[m.c], live = isLive(m), k = todayKey();
+    const dia = m._day === k ? 'Hoy' : m._day === addDays(k, 1) ? 'Mañana' : cap(F.wd.format(keyDate(m._day)).replace('.', '')) + ' ' + keyDate(m._day).getUTCDate();
+    const mid = live ? midHtml(m, true)
+      : `<span class="hdate">${dia}</span><div class="kick">${F.time.format(new Date(m.d))}</div><span class="countdown" data-cd="${m.d}">${countdown(m.d)}</span>`;
+    return `<article class="hcard ${live ? 'is-live' : ''}" data-id="${m.id}" style="--i:${i};${tintas(m)}" tabindex="0">
+      ${duo(m, 240)}
+      <div class="hcard-top"><span class="h-comp">${compLogo(comp)}${esc(comp.short)}</span>${recDot(m)}</div>
+      <div class="hmid mid">${mid}</div>
+      <div class="h-pie"><b>${esc(t.s || t.n)}</b><span class="h-tv">${tvBadges(m)}</span><b>${esc(a.s || a.n)}</b></div>
     </article>`;
   }
   function countdown(iso) {
@@ -359,7 +365,6 @@
         const m = M.find((x) => (x.h === id || x.a === id) && ['pre', 'delayed'].includes(phase(x)) && Date.parse(x.d) > now - 15 * 60e3);
         if (m && !seen.has(m.id)) { seen.add(m.id); list.push(m); }
       }
-      title = `<div class="hero-title next"><span class="dot"></span>Tus equipos · próximos partidos</div>`;
     }
     const sig = (live.length ? 'L' : 'N') + list.map((m) => m.id).join();
     if (sig === heroSig) return;
@@ -368,41 +373,53 @@
   }
 
   // ---------- render: head + list ----------
-  function compGroup(c, ms, startIndex, label) {
-    const comp = COMPS[c];
-    return `<section class="group">
-      <div class="group-h" style="--c:${COMP_COLOR[c]}">${compLogo(comp, 'g-logo')}<b>${esc(comp.name)}</b><span>${esc(label || '')}</span><span class="g-line"></span></div>
-      <div class="card">${ms.map((m, i) => matchRow(m, startIndex + i)).join('')}</div>
-    </section>`;
+  const tiles = (ms, i0) => `<div class="tiles">${ms.map((m, i) => matchRow(m, i0 + i)).join('')}</div>`;
+  const diaTxt = (k) => {
+    const t = todayKey(), l = F.long.format(keyDate(k)), rel = k === t ? 'Hoy' : k === addDays(t, 1) ? 'Mañana' : k === addDays(t, -1) ? 'Ayer' : '';
+    return rel ? `${rel}, ${l}` : cap(l);
+  };
+  // un día con sus partidos, agrupados por competición
+  function diaHtml(k, ms, i0) {
+    const cs = DATA.comps.filter((c) => ms.some((m) => m.c === c.id));
+    let i = i0;
+    return `<section class="dia" data-dia="${k}"><h2>${diaTxt(k)}</h2>${cs.map((c) => {
+      const g = ms.filter((m) => m.c === c.id), h = `<h3 style="--c:${COMP_COLOR[c.id]}">${compLogo(c)}<b>${esc(c.short)}</b><span>${esc([...new Set(g.map((m) => m.rl))].join(', '))}</span></h3>${tiles(g, i)}`;
+      i += g.length; return h;
+    }).join('')}</section>`;
   }
+  const vacio = (b, t, btn = '') => `<div class="empty"><b>${b}</b>${t}${btn}</div>`;
+  // los días de la lista continua: de S.from en adelante, o los ya jugados del más reciente al más antiguo
+  function diasDe(desde, hasta) {
+    const res = S.view === 'results', by = new Map();
+    for (const m of filtered()) {
+      if (res ? phase(m) !== 'ft' : m._day < S.from) continue;
+      if (!by.has(m._day)) by.set(m._day, []);
+      by.get(m._day).push(m);
+    }
+    const ks = [...by.keys()].sort(); if (res) ks.reverse();
+    let i = 0;
+    return { ks, html: ks.slice(desde, hasta).map((k) => { const ms = by.get(k).sort((a, b) => a.d.localeCompare(b.d)), h = diaHtml(k, ms, i); i += ms.length; return h; }).join('') };
+  }
+  const masBtn = (ks) => (ks.length > S.nDays ? '<button class="mas-dias" data-masdias>Ver más días</button>' : '');
   function renderList() {
     const list = $('#list'), head = $('#head');
-    if (S.view === 'stats') return renderStats(list, head);
-    if (S.view === 'dates') {
-      const ms = filtered().filter((m) => m._day === S.day).sort((a, b) => a.d.localeCompare(b.d));
-      const date = keyDate(S.day);
-      const t = todayKey();
-      const rel = S.day === t ? 'Hoy' : S.day === addDays(t, 1) ? 'Mañana' : S.day === addDays(t, -1) ? 'Ayer' : '';
-      const nLive = ms.filter(isLive).length;
-      head.innerHTML = `<h1>${rel ? rel + ', ' + F.long.format(date) : cap(F.long.format(date))}</h1>
-        <div class="sub"><span>${ms.length} partido${ms.length === 1 ? '' : 's'}</span>${nLive ? `<span class="pill-live">${nLive} en directo</span>` : ''}</div>`;
-      if (!ms.length) {
-        list.innerHTML = `<div class="empty"><div class="big">🗓️</div><b>Sin partidos este día</b>${S.comp === 'fav' ? 'Ni el Depor ni el Barça juegan hoy.' : 'Prueba con otra fecha u otra competición.'}<br><button data-goto="today">Ir al próximo día con partidos</button></div>` + standingsHtml();
-        return;
-      }
-      let html = '', idx = 0;
-      for (const c of DATA.comps.map((x) => x.id)) {
-        const g = ms.filter((m) => m.c === c);
-        if (!g.length) continue;
-        const labels = [...new Set(g.map((m) => m.rl))].join(' · ');
-        html += compGroup(c, g, idx, labels);
-        idx += g.length;
-      }
-      list.innerHTML = html + standingsHtml();
+    if (S.view === 'table') {
+      const st = S.tmode === 'stats';
+      if (st ? hasStats(S.rcomp) : hasTable(S.rcomp)) { if (st) return renderStats(list, head); head.innerHTML = ''; list.innerHTML = standingsHtml(); return; }
+      head.innerHTML = ''; list.innerHTML = vacio(st ? 'Aún no hay estadísticas' : 'Aún no hay clasificación', 'Vuelve cuando haya empezado la competición.');
+      return;
+    }
+    if (S.view === 'dates' || S.view === 'results') {
+      const res = S.view === 'results', { ks, html } = diasDe(0, S.nDays);
+      head.innerHTML = res && ks.length ? `<button class="tbl-hide" data-revealall>${S.reveal ? 'Ocultar resultados' : 'Ver todos los resultados'}</button>` : '';
+      list.innerHTML = ks.length ? html + masBtn(ks)
+        : res ? vacio('Aún no hay resultados', 'Aparecerán aquí cuando acabe el primer partido.')
+        : vacio('No quedan partidos por delante', S.comp === 'fav' ? 'Ni el Dépor ni el Barça tienen partido con fecha.' : 'Prueba con otra competición.');
+      vigila();
     } else {
       const rounds = roundsOf(S.rcomp);
       const r = rounds.find((x) => x.k === S.round[S.rcomp]) || rounds[0];
-      if (!r) { head.innerHTML = ''; list.innerHTML = `<div class="empty"><div class="big">⏳</div><b>Aún no hay calendario</b>Vuelve más adelante.</div>`; return; }
+      if (!r) { head.innerHTML = ''; list.innerHTML = vacio('Aún no hay calendario', 'Vuelve más adelante.'); return; }
       const doneN = r.ms.filter((m) => phase(m) === 'ft').length;
       const nLive = r.ms.filter(isLive).length;
       const range = F.dm.format(keyDate(dayKey(r.first))) === F.dm.format(keyDate(dayKey(r.last)))
@@ -415,26 +432,26 @@
       const byDay = new Map();
       for (const m of r.ms) { if (!byDay.has(m._day)) byDay.set(m._day, []); byDay.get(m._day).push(m); }
       let html = '', idx = 0;
-      const comp = COMPS[S.rcomp];
-      for (const [k, ms] of byDay) {
-        const d = keyDate(k);
-        const t = todayKey();
-        const rel = k === t ? 'Hoy · ' : k === addDays(t, 1) ? 'Mañana · ' : '';
-        html += `<section class="group">
-          <div class="group-h" style="--c:${COMP_COLOR[S.rcomp]}">${compLogo(comp, 'g-logo')}<b>${rel}${rel ? F.long.format(d) : cap(F.long.format(d))}</b><span class="g-line"></span></div>
-          <div class="card">${ms.map((m, i) => matchRow(m, idx + i)).join('')}</div></section>`;
-        idx += ms.length;
-      }
-      list.innerHTML = html + standingsHtml();
+      for (const [k, ms] of byDay) { html += `<section class="dia"><h2>${diaTxt(k)}</h2>${tiles(ms, idx)}</section>`; idx += ms.length; }
+      list.innerHTML = html;
     }
   }
+  // la lista crece sola al llegar al final
+  function masDias() {
+    const b = $('.mas-dias'); if (!b) return;
+    const n = S.nDays; S.nDays += 8;
+    const { ks, html } = diasDe(n, S.nDays);
+    b.outerHTML = html + masBtn(ks); vigila();
+  }
+  const masObs = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) masDias(); }, { rootMargin: '700px' });
+  const vigila = () => { masObs.disconnect(); const b = $('.mas-dias'); if (b) masObs.observe(b); };
 
   // ---------- estadísticas de jugadores (ocultas por defecto: también delatan resultados) ----------
+  const hasTable = (c) => !!(DATA && DATA.standings && DATA.standings[c]);
   const hasStats = (c) => !!(DATA && DATA.stats && DATA.stats[c] && DATA.stats[c].cats.length);
   function renderStats(list, head) {
     const comp = S.rcomp, st = DATA.stats && DATA.stats[comp];
-    head.innerHTML = `<h1>Estadísticas</h1><div class="sub"><span>${esc(COMPS[comp] ? COMPS[comp].name : '')}</span><span>Top 5 de cada categoría</span></div>`;
-    if (!st) { list.innerHTML = `<div class="empty"><div class="big">📊</div><b>Aún no hay estadísticas</b>Vuelve cuando haya empezado la competición.</div>`; return; }
+    head.innerHTML = '';
     const open = S.reveal || S.peekStats.has(comp);
     if (!open) {
       list.innerHTML = `<section class="group"><button class="tbl-lock card" data-stats="${comp}">
@@ -449,10 +466,10 @@
       const [top, ...rest] = c.rows;
       const sub = c.id === 'goals' || c.id === 'assists'
         ? (top.pj ? `${c.u} · ${top.pj} PJ` : c.u) : c.u;
-      return `<section class="stat card" style="--c:${COMP_COLOR[comp]};--i:${ci}">
+      return `<section class="stat card" style="--c:${Colores.de(top.t, T[top.t])};--i:${ci}">
         <div class="stat-h"><b>${esc(c.l)}</b>${c.phase && st.phase ? `<span>${esc(st.phase)}</span>` : ''}</div>
         <div class="stat-top${fav(top.t)}">
-          <span class="stat-crest">${crest(top.t, 160)}</span>
+          <span class="stat-crest" style="background:${Colores.camiseta(top.t, T[top.t])}">${crest(top.t, 160)}</span>
           <div class="stat-who"><b>${esc(top.p)}</b><span>${tn(top.t)}</span></div>
           <div class="stat-v"><b>${top.v}</b><small>${esc(sub)}</small></div>
         </div>
@@ -473,7 +490,7 @@
       });
   }
   function standingsHtml() {
-    const comp = S.view === 'dates' ? S.comp : S.rcomp;
+    const comp = S.rcomp;
     const st = DATA.standings && DATA.standings[comp];
     if (!st) return '';
     const open = S.reveal || S.peekTable.has(comp);
@@ -494,7 +511,7 @@
       const dg = r.dg > 0 ? '+' + r.dg : String(r.dg);
       return `<tr class="${fav ? 'fav' : ''} ${r.z ? 'z-' + r.z : ''}" style="--i:${i}">
         <td class="pos"><span>${r.r}</span></td>
-        <td class="tm"><div class="tmi">${crest(r.t, 48)}<span class="${fav ? 'is-fav' : ''}">${esc(t.s || t.n)}</span></div></td>
+        <td class="tm"><div class="tmi"><span class="tm-kit" style="background:${Colores.camiseta(r.t, t)}"></span>${crest(r.t, 60)}<span class="${fav ? 'is-fav' : ''}">${esc(t.s || t.n)}</span></div></td>
         <td>${r.pj}</td><td class="wide">${r.g}</td><td class="wide">${r.e}</td><td class="wide">${r.p}</td>
         <td class="wide">${r.gf}:${r.gc}</td><td class="dg">${dg}</td><td class="pts">${r.pts}</td>
         <td class="form wide">${form}</td></tr>`;
@@ -508,6 +525,7 @@
       </div></section>`;
   }
   function renderStandings() {
+    if (S.view !== 'table' || S.tmode !== 'table') return;
     const el = $('#standings');
     const html = standingsHtml();
     if (el) { if (html) el.outerHTML = html; else el.remove(); }
@@ -535,7 +553,7 @@
   }
   function renderSide() {
     const el = $('#sideExtra');
-    if (S.view === 'stats') { el.innerHTML = ''; return; }
+    if (S.view === 'table' || S.view === 'results') { el.innerHTML = ''; return; }
     if (S.view === 'dates') {
       S.calMonth = S.calMonth || S.day.slice(0, 7);
       el.innerHTML = monthCal(S.calMonth);
@@ -548,7 +566,7 @@
   }
   function renderFoot() {
     const badgeAsk = canBadge && window.Notification && Notification.permission === 'default'
-      ? `<br><button class="foot-link" data-badge>🔢 Mostrar en el icono cuántos partidos tuyos hay hoy</button>` : '';
+      ? `<br><button class="foot-link" data-badge>Mostrar en el icono cuántos partidos tuyos hay hoy</button>` : '';
     const html = `<span class="upd${OFFLINE ? ' off' : ''}"><i></i>${OFFLINE ? 'Sin conexión · datos guardados ' : 'Datos '}${relTime(DATA.updated)}</span>${badgeAsk}<br>
       Temporada ${esc(DATA.season)} · Horario de España peninsular<br>
       Datos: ESPN · TV: futbolenlatv.es · Jornadas: openfootball<br>
@@ -585,11 +603,8 @@
       const m = BY.get(id);
       $$(`[data-id="${id}"]`).forEach((el) => {
         if (el.classList.contains('match')) {
-          const ph = phase(m);
-          el.classList.toggle('is-live', isLive(m) && ph !== 'ht');
-          el.classList.toggle('is-ht', ph === 'ht');
-          $('.mid', el).innerHTML = midHtml(m);
-          $('.meta', el).innerHTML = tvBadges(m);
+          el.className = rowClass(m);
+          $('.mid', el).innerHTML = rowMid(m); $('.sc', el).innerHTML = rowScore(m); $('.meta', el).innerHTML = tvBadges(m);
         } else if (el.classList.contains('hcard')) {
           if (isLive(m)) $('.hmid', el).innerHTML = midHtml(m, true);
         }
@@ -600,7 +615,8 @@
     $('#revealBtn').setAttribute('aria-pressed', String(S.reveal));
     patch(M.filter(hasScore).map((m) => m.id));
     renderStandings();
-    if (S.view === 'stats') renderList();
+    if (S.view === 'table' && S.tmode === 'stats') renderList();
+    const ra = $('[data-revealall]'); if (ra) ra.textContent = S.reveal ? 'Ocultar resultados' : 'Ver todos los resultados';
     if (!$('#sheet').hidden && sheetId) openSheet(sheetId, true);
   }
 
@@ -713,10 +729,10 @@
     }).join('')}</div>` : `<div class="ch"><span class="ch-ico">?</span><div><b>Canal por confirmar</b><small>Se actualiza automáticamente</small></div></div>`;
     $('#sheetBody').innerHTML = `
       <div class="sd-top">${compLogo(comp)}<span id="sheetTitle">${esc(comp.name)} · ${esc(m.rl)}</span></div>
-      <div class="sd-hero" style="--h:#${t.c};--a:#${a.c}">
-        <div class="hteam">${crest(m.h, 160)}<span>${esc(t.n)}</span></div>
+      <div class="sd-hero" style="${tintas(m)}">
+        ${duo(m, 240)}
         <div class="hmid mid" data-sheet-mid>${midHtml(m, true)}</div>
-        <div class="hteam">${crest(m.a, 160)}<span>${esc(a.n)}</span></div>
+        <div class="h-pie"><b>${esc(t.n)}</b><b>${esc(a.n)}</b></div>
       </div>
       <div class="sd-when">${cap(F.full.format(new Date(m.d)))}</div>
       ${past && aired ? `<div class="sd-aired">Se emitió en ${esc(aired)}</div>` : ''}
@@ -926,7 +942,7 @@
       const vw = r.viewed ? '<span class="rc-chip">Vista</span>' : r.offset > 60 ? `<span class="rc-chip">A medias · ${Math.round(r.offset / 60)}'</span>` : '';
       const arm = recDelArm === r.rk;
       return `<div class="rec-item${r.viewed ? ' seen' : ''}">
-        <div class="rc-crests">${m ? crest(m.h, 80) + crest(m.a, 80) : '<span class="rc-tv">📼</span>'}</div>
+        <div class="rc-crests">${m ? crest(m.h, 80) + crest(m.a, 80) : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5.5" width="14" height="13" rx="3"/><path d="M16.5 10.5l5-3v9l-5-3"/></svg>'}</div>
         <div class="rc-main">
           <b>${name}</b>
           <small>${esc(when)} · ${hm(r.begins)}–${hm(r.begins + r.dur)} · ${durTxt(r.dur)} · ${gb(r.size)}</small>
@@ -1019,8 +1035,8 @@
       return;
     }
     box.innerHTML = v
-      ? `<div class="ntfy-on"><span>🔔 Avisos de grabación en ntfy · <b>${esc(v.replace(/^https?:\/\//, ''))}</b></span><span class="ntfy-links"><button class="plex-link" data-ntfy="test">Probar</button><button class="plex-link" data-ntfy="edit">Cambiar</button><button class="plex-link" data-ntfy="off">Quitar</button></span></div>`
-      : `<button class="plex-link" data-ntfy="edit">🔔 Avisarme en ntfy cuando empiece a grabar</button>`;
+      ? `<div class="ntfy-on"><span>Avisos de grabación en ntfy · <b>${esc(v.replace(/^https?:\/\//, ''))}</b></span><span class="ntfy-links"><button class="plex-link" data-ntfy="test">Probar</button><button class="plex-link" data-ntfy="edit">Cambiar</button><button class="plex-link" data-ntfy="off">Quitar</button></span></div>`
+      : `<button class="plex-link" data-ntfy="edit">Avisarme en ntfy cuando empiece a grabar</button>`;
   }
   async function ntfyAction(act) {
     try {
@@ -1103,12 +1119,37 @@
   }
 
   // ---------- navigation ----------
-  function setDay(k, dir) {
-    if (!k || k === S.day) return;
-    const d = dir ?? (k > S.day ? 1 : -1);
+  const quieto = matchMedia('(prefers-reduced-motion: reduce)');
+  const techoTop = () => parseFloat(getComputedStyle($('#fijo')).top) || 0;
+  const techo = () => techoTop() + $('#fijo').offsetHeight;   // hasta dónde tapa la barra fija
+  let espiaOff = 0;
+  // marca el día en la tira sin repintarla: así la lente viaja
+  function markDay(k) {
     S.day = k; S.calMonth = k.slice(0, 7);
-    renderStrip('smooth'); renderSide();
-    vt(renderList, d);
+    const strip = $('#strip');
+    $$('.day', strip).forEach((b) => b.setAttribute('aria-selected', String(b.dataset.day === k)));
+    const b = $('[aria-selected="true"]', strip);
+    if (b) strip.scrollTo({ left: b.offsetLeft - strip.clientWidth / 2 + b.clientWidth / 2, behavior: quieto.matches ? 'instant' : 'smooth' });
+    updateNavBtns(); renderSide();
+  }
+  function setDay(k, dir) {
+    if (!k) return;
+    const d = dir ?? (k > S.day ? 1 : -1), sec = $(`.dia[data-dia="${k}"]`);
+    markDay(k); espiaOff = Date.now() + 900;
+    if (sec) { scrollTo({ top: sec.getBoundingClientRect().top + scrollY - techo() - 4, behavior: quieto.matches ? 'instant' : 'smooth' }); return; }
+    S.from = k; S.nDays = 8;
+    vt(() => { renderList(); alPrincipio(); }, d);
+  }
+  // tras cambiar de lista, vuelve a su principio si ya se había bajado
+  const alPrincipio = () => { const y = $('#list').getBoundingClientRect().top + scrollY - techo() - 8; if (scrollY > y) scrollTo({ top: Math.max(0, y), behavior: 'instant' }); };
+  // al deslizar la lista, la tira va marcando el día que se está viendo
+  let espiaRaf = 0;
+  function espia() {
+    espiaRaf = 0;
+    if (S.view !== 'dates' || Date.now() < espiaOff) return;
+    const y = techo() + 40; let k = null;
+    for (const s of $$('.dia')) { if (s.getBoundingClientRect().top <= y || !k) k = s.dataset.dia; else break; }
+    if (k && k !== S.day) markDay(k);
   }
   function setRound(k, dir) {
     const cur = S.round[S.rcomp];
@@ -1117,38 +1158,43 @@
     const d = dir ?? (rounds.findIndex((r) => r.k === k) > rounds.findIndex((r) => r.k === cur) ? 1 : -1);
     S.round[S.rcomp] = k;
     renderStrip('smooth'); renderSide();
-    vt(renderList, d);
+    vt(() => { renderList(); alPrincipio(); }, d);
   }
   function step(dir) {
-    if (S.view === 'stats') return;
+    if (S.view === 'table' || S.view === 'results') return;
     const opts = $$('#strip [role="option"]');
     const i = opts.findIndex((o) => o.getAttribute('aria-selected') === 'true');
     const next = opts[i + dir];
     if (!next) return;
     if (S.view === 'dates') setDay(next.dataset.day, dir); else setRound(next.dataset.round, dir);
   }
-  const VIEWS = ['dates', 'rounds', 'stats'];
+  const VIEWS = ['dates', 'results', 'rounds', 'table'];
+  // la pestaña que ya está abierta vuelve a hoy, como en las apps del iPhone
+  function aHoy() { S.from = S.day = defaultDay(filtered()); S.nDays = 8; renderAll(); scrollTo({ top: 0, behavior: quieto.matches ? 'instant' : 'smooth' }); espiaOff = Date.now() + 900; }
   function setView(v) {
-    if (v === S.view) return;
+    if (v === S.view) { aHoy(); return; }
     const prevView = S.view;
     S.view = v; store.set('view', v);
     if (v === 'rounds' && !S.round[S.rcomp]) S.round[S.rcomp] = currentRound(roundsOf(S.rcomp));
-    if (v === 'stats' && !hasStats(S.rcomp)) S.rcomp = Object.keys(DATA.stats || {})[0] || S.rcomp;
+    S.nDays = 8;
+    if (v === 'dates') S.from = S.day = defaultDay(filtered());
+    if (v === 'table') { if (!hasTable(S.rcomp) && !hasStats(S.rcomp)) S.rcomp = Object.keys(DATA.standings || {})[0] || S.rcomp; ajustaTabla(); }
     renderAll({ animate: true, dir: VIEWS.indexOf(v) > VIEWS.indexOf(prevView) ? 1 : -1 });
+    scrollTo({ top: 0, behavior: 'instant' }); espiaOff = Date.now() + 600;
   }
+  const ajustaTabla = () => { if (!hasStats(S.rcomp)) S.tmode = 'table'; else if (!hasTable(S.rcomp)) S.tmode = 'stats'; };
   function setComp(c) {
-    if (S.view === 'dates') {
+    if (porDia()) {
       if (c === S.comp) return;
       S.comp = c; store.set('comp', c);
-      const days = daysWith(filtered()).map((d) => d.k);
-      if (!days.includes(S.day)) S.day = defaultDay(filtered());
+      S.from = S.day = defaultDay(filtered()); S.nDays = 8;
     } else {
       if (c === S.rcomp || c === 'all' || c === 'fav') return;
-      if (S.view === 'stats' && !hasStats(c)) return;
       S.rcomp = c; store.set('rcomp', c);
       if (!S.round[c]) S.round[c] = currentRound(roundsOf(c));
+      if (S.view === 'table') ajustaTabla();
     }
-    renderAll({ animate: true, dir: 0 });
+    renderAll({ animate: true, dir: 0 }); alPrincipio(); espiaOff = Date.now() + 600;
   }
 
   let toastT;
@@ -1225,11 +1271,16 @@
   }
 
   // ---------- events ----------
+  let hoyVisto = todayKey();   // si la app amanece abierta, salta sola al día nuevo
   function bind() {
     document.addEventListener('click', (e) => {
       const px = e.target.closest('[data-plex]');
       if (px) { e.stopPropagation(); plexAction(px.dataset.plex); return; }
       if (e.target.closest('[data-badge]')) { askBadge(); return; }
+      if (e.target.closest('[data-revealall]')) { $('#revealBtn').click(); return; }
+      if (e.target.closest('[data-masdias]')) { masDias(); return; }
+      const tm = e.target.closest('[data-tmodo]');
+      if (tm) { S.tmode = tm.dataset.tmodo; store.set('tmode', S.tmode); renderSeg(); vt(renderList, S.tmode === 'stats' ? 1 : -1); return; }
       if (e.target.closest('#recsBtn')) { recDelArm = null; openRecsSheet(); return; }
       const pl = e.target.closest('[data-play]');
       if (pl && playRec(pl)) { e.preventDefault(); e.stopPropagation(); return; }
@@ -1239,7 +1290,7 @@
       if (adl) { store.set('autoDel', Number(adl.dataset.autodel)); adl.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === adl))); toast(Number(adl.dataset.autodel) ? 'Las grabaciones vistas se borrarán solas' : 'No se borrará nada solo'); autoClean(); return; }
       const nt = e.target.closest('[data-ntfy]');
       if (nt) { e.stopPropagation(); ntfyAction(nt.dataset.ntfy); return; }
-      const el = e.target.closest('[data-stats],[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],[data-goto],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');
+      const el = e.target.closest('[data-stats],[data-table],[data-reveal],[data-view],[data-comp],[data-day],[data-round],[data-cal],[data-close],.match,.hcard,#themeBtn,#revealBtn,#prevBtn,#nextBtn,#calBtn');
       if (!el) return;
       if (el.id === 'themeBtn') { toggleTheme(); return; }
       if (el.id === 'revealBtn') {
@@ -1278,7 +1329,6 @@
       }
       if (el.dataset.day) { const inSheet = !!el.closest('.sheet'); setDay(el.dataset.day); if (inSheet) closeSheet(); return; }
       if (el.dataset.round) return setRound(el.dataset.round);
-      if (el.dataset.goto) { const k = defaultDay(filtered()); setDay(k); return; }
       if (el.id === 'prevBtn') return step(-1);
       if (el.id === 'nextBtn') return step(1);
       if (el.id === 'calBtn') return openCalSheet();
@@ -1291,7 +1341,7 @@
       if (e.key === 'ArrowRight') step(1);
       else if (e.key === 'ArrowLeft') step(-1);
       else if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) $('#revealBtn').click();
-      else if (e.key === 'Enter' && e.target.classList?.contains('match')) openSheet(e.target.dataset.id);
+      else if (e.key === 'Enter' && e.target.matches?.('.match, .hcard')) openSheet(e.target.dataset.id);
     });
     // swipe en la lista para cambiar día / jornada
     let sx = 0, sy = 0, st = 0;
@@ -1312,7 +1362,9 @@
       if (dy > 110) { closeSheet(); setTimeout(() => { panel.style.transform = ''; panel.style.transition = ''; }, 300); }
       else { panel.style.transform = ''; setTimeout(() => { panel.style.transition = ''; }, 260); }
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollLive(true); maybeReload(); plexSync(); updateBadge(); } });
+    const baja = () => { espiaRaf ||= requestAnimationFrame(espia); document.body.classList.toggle('bajado', $('#fijo').getBoundingClientRect().top <= techoTop() + 1); };
+    addEventListener('scroll', baja, { passive: true }); baja();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (hoyVisto !== todayKey()) { hoyVisto = todayKey(); if (S.view === 'dates') aHoy(); } pollLive(true); maybeReload(); plexSync(); updateBadge(); } });
   }
 
   // ---------- arrastrar hacia abajo para recargar ----------
@@ -1560,19 +1612,17 @@
     try {
       ingest(await loadData());
     } catch (e) {
-      $('#list').innerHTML = `<div class="empty"><div class="big">📡</div><b>No hay conexión con los datos</b>${esc(e.message)}<br><button onclick="location.reload()">Reintentar</button></div>`;
+      $('#list').innerHTML = `<div class="empty"><b>No hay conexión con los datos</b>${esc(e.message)}<br><button onclick="location.reload()">Reintentar</button></div>`;
       return;
     }
     if (!COMPS[S.comp] && S.comp !== 'all' && S.comp !== 'fav') S.comp = 'all';
     if (!COMPS[S.rcomp]) S.rcomp = 'laliga';
-    if (S.view === 'stats' && !hasStats(S.rcomp)) S.rcomp = Object.keys(DATA.stats || {})[0] || 'laliga';
-    S.day = defaultDay(filtered(S.comp));
+    if (S.view === 'table') { if (!hasTable(S.rcomp) && !hasStats(S.rcomp)) S.rcomp = 'laliga'; ajustaTabla(); }
+    S.from = S.day = defaultDay(filtered(S.comp));
     for (const c of Object.keys(COMPS)) S.round[c] = currentRound(roundsOf(c));
     bind();
     syncThemeBtn();
     pullToRefresh();
-    const setTop = () => document.documentElement.style.setProperty('--top', ($('.brandbar').offsetHeight || 64) + 'px');
-    setTop(); addEventListener('resize', setTop);
     renderAll();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => renderStrip());
     addEventListener('load', () => renderStrip());
