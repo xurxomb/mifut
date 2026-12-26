@@ -150,8 +150,7 @@
   <script>FondoCine.app({ clave: 'mifut.fondo', inicial: 'tokyo', boton: '#fondoBtn', viejo: '.aurora',
     claro: () => document.documentElement.dataset.theme === 'light', original: () => (document.documentElement.dataset.theme === 'light' ? '#f2f3ee' : '#0b0c0b') });</script>
   <script src="assets/cristal.js"></script>
-  <script>Cristal.app({ botones: '.theme-btn, .reveal, .nav-btn, .score, .tbl-hide, .marca:not(.shown), .tbl-cta, .sheet-x, .sd-link, .sd-reveal button, .plex-btn, .plex-opt, .rc-btn, .pl-x, .ntfy > .plex-link', barras: '.seg, .comps, .strip, .seg-mini', lentes: '.cr-lente, .sheet .mcal-d.sel', brillo: true });
-    Cristal.viaja(document.querySelector('.seg'), '[aria-selected="true"]', '[role="tab"]');
+  <script>Cristal.viaja(document.querySelector('.seg'), '[aria-selected="true"]', '[role="tab"]');
     Cristal.viaja(document.getElementById('comps'), '[aria-checked="true"]', '.comp');
     Cristal.viaja(document.getElementById('strip'), '[aria-selected="true"]', '[role="option"]');
     Cristal.viaja(document.getElementById('tmodo'), '[aria-checked="true"]', '[role="radio"]');
