@@ -2,12 +2,12 @@
 
 Web app personal con los partidos de **LaLiga**, **Champions League**, **Copa del Rey** y **Supercopa de España**: horario de España, **canal de TV** donde se emite y estado **en directo sin spoilers**.
 
-- **Calendario**: tira de días con partidos (y calendario mensual), agrupado por competición.
+- **Próximos**: portada con tus partidos y los más cercanos, y lista continua por días (con tira de días y calendario mensual). Cada partido lleva los colores de la camiseta de los dos equipos (`assets/colores.js`).
 - **Jornadas**: J1…J38 de LaLiga (calendario oficial), jornadas de la fase liga de Champions y rondas de Copa (ida/vuelta).
 - **En directo**: muestra el minuto (`67'`), `HT` en el descanso y `FINAL` al acabar. El marcador está **oculto por defecto**.
 - **Resultados**: botón para destapar todos los marcadores (tecla `R`), o toca `? – ?` en un partido para ver solo ese.
 - **Mis equipos**: Deportivo de La Coruña y FC Barcelona (en ese orden) aparecen destacados ★, arriba tienes su próximo partido y hay un filtro solo con sus partidos. Se cambian en `FAV` dentro de `assets/app.js`.
-- **Clasificación** al final de LaLiga y Champions (con zonas y últimos 5 partidos). Oculta por defecto, porque delata resultados: se abre con «Ver clasificación» o con el botón Resultados.
+- **Tabla**: clasificación de LaLiga y Champions y tabla de jugadores (con zonas y últimos 5 partidos). Oculta por defecto, porque delata resultados: se abre con «Ver clasificación» o con el botón Resultados.
 - **Ficha del partido**: canales con número de dial (Movistar / Orange), estadio y ronda.
 - Instalable en el móvil (Compartir → Añadir a pantalla de inicio).
 - **Sin conexión**: abre al instante con los últimos datos guardados (aviso «Sin conexión» en el pie).
